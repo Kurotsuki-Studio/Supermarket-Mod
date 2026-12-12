@@ -95,7 +95,10 @@ namespace SupermarketTogetherKacker.menu
                 {
                     foreach (NPC_Info npc in FindObjectsByType<NPC_Info>(FindObjectsSortMode.None))
                     {
-                        if (npc != null && npc.isEmployee && npc.NetworkNPCName == tools.CustomAIAvatar.AIName)
+                        if (npc == null || !npc.isEmployee) continue;
+                        if (npc.transform.Find("KurotsukiCustomAvatar") != null ||
+                            npc.NetworkNPCName == tools.CustomAIAvatar.AIName ||
+                            (avatarNpc != null && npc == avatarNpc))
                         {
                             tools.CustomAIAvatar.ApplyIfNeeded(npc.gameObject);
                         }
