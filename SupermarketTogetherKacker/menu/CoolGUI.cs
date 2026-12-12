@@ -656,6 +656,7 @@ namespace SupermarketTogetherKacker.menu
                 nm.extraEmployeeSpeedFactor = mult;
                 nm.employeeItemPlaceWait = mult > 1.01f ? Mathf.Max(0.05f, 0.5f / mult) : 0.5f;
             }
+            FieldInfo animField = typeof(NPC_Info).GetField("npcAnimator", BindingFlags.NonPublic | BindingFlags.Instance);
             foreach (NPC_Info npc in FindObjectsByType<NPC_Info>(FindObjectsSortMode.None))
             {
                 if (npc == null || !npc.isEmployee) continue;
@@ -663,7 +664,12 @@ namespace SupermarketTogetherKacker.menu
                 if (agent != null)
                 {
                     agent.speed = 3.5f * mult;
-                    agent.acceleration = 8f * mult;
+                    agent.acceleration = mult > 1.01f ? 12f * mult : 8f;
+                }
+                Animator anim = animField != null ? animField.GetValue(npc) as Animator : npc.GetComponentInChildren<Animator>();
+                if (anim != null)
+                {
+                    anim.speed = mult > 1.01f ? Mathf.Min(mult, 4f) : 1f;
                 }
                 npc.productItemPlaceWait = mult > 1.01f ? Mathf.Max(0.05f, 0.5f / mult) : 0.5f;
             }
