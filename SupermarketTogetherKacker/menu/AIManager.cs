@@ -42,6 +42,7 @@ namespace SupermarketTogetherKacker.menu
         private float patrolTimer = 0f;
         private int patrolIndex = 0;
         private float lastOrderTime = -999f;
+        private float lastExpandTime = -999f;
         private int lastCheckedDay = -1;
         private NPC_Info avatarNpc = null;
         private GameObject fallbackAvatar = null;
@@ -251,6 +252,27 @@ namespace SupermarketTogetherKacker.menu
             catch (Exception) { }
         }
 
+        private Vector3 GetAvatarPos()
+        {
+            if (avatarNpc != null) return avatarNpc.transform.position;
+            if (fallbackAvatar != null) return fallbackAvatar.transform.position;
+            return Vector3.zero;
+        }
+
+        private bool WalkToAndCheckArrived(Vector3 targetPos, float arriveDist = 3.2f)
+        {
+            if (!aiAvatarEnabled) return true;
+            if (avatarNpc == null && fallbackAvatar == null)
+            {
+                EnsureAvatar();
+                return true;
+            }
+            MoveAvatarTo(targetPos);
+            Vector3 cur = GetAvatarPos();
+            cur.y = targetPos.y;
+            return Vector3.Distance(cur, targetPos) <= arriveDist;
+        }
+
         private void PatrolStore()
         {
             try
@@ -321,20 +343,26 @@ namespace SupermarketTogetherKacker.menu
 
                     if (dc.isBroken)
                     {
-                        MoveAvatarTo(dc.transform.position);
-                        dc.CmdFixBreakingEvent();
-                        LogDecision("Caisse reparee automatiquement");
+                        if (WalkToAndCheckArrived(dc.transform.position, 3.2f))
+                        {
+                            dc.CmdFixBreakingEvent();
+                            LogDecision("Caisse reparee automatiquement");
+                        }
+                        return;
                     }
                     if (dc.checkoutProductValue > 0.01f)
                     {
-                        try
+                        if (WalkToAndCheckArrived(dc.transform.position, 3.2f))
                         {
-                            MoveAvatarTo(dc.transform.position);
-                            dc.CmdReceivePayment(dc.currentAmountToReturn);
-                            totalCheckouts++;
-                            if (scanned > 0) LogDecision("Encaissement auto (" + scanned + " art.)");
+                            try
+                            {
+                                dc.CmdReceivePayment(dc.currentAmountToReturn);
+                                totalCheckouts++;
+                                if (scanned > 0) LogDecision("Encaissement auto (" + scanned + " art.)");
+                            }
+                            catch (Exception) { }
                         }
-                        catch (Exception) { }
+                        return;
                     }
                 }
             }
@@ -348,12 +376,15 @@ namespace SupermarketTogetherKacker.menu
                     {
                         if (s != null)
                         {
-                            MoveAvatarTo(s.transform.position);
-                            s.CmdRecoverStolenProduct();
-                            totalStolenSaved++;
+                            if (WalkToAndCheckArrived(s.transform.position, 3.2f))
+                            {
+                                s.CmdRecoverStolenProduct();
+                                totalStolenSaved++;
+                                LogDecision("Securite: article vole recupere");
+                            }
+                            return;
                         }
                     }
-                    LogDecision("Securite: " + stolen.Length + " article(s) vole(s) recupere(s)");
                 }
             }
         }
@@ -421,10 +452,10 @@ namespace SupermarketTogetherKacker.menu
                             {
                                 if (box != null && box.numberOfProducts > 0)
                                 {
+                                    if (!WalkToAndCheckArrived(dc.transform.position, 3.5f)) return;
                                     int take = Mathf.Min(12, box.numberOfProducts);
                                     box.numberOfProducts -= take;
                                     if (box.numberOfProducts <= 0) Mods.DeleteObject(box.gameObject);
-                                    MoveAvatarTo(dc.transform.position);
                                     UpdateShelfSlot(dc, slot / 2, kv.Key, take);
                                     totalRestocked += take;
                                     restockedThisPass++;
@@ -486,7 +517,7 @@ namespace SupermarketTogetherKacker.menu
 
                     if (added > 0)
                     {
-                        MoveAvatarTo(dc.transform.position);
+                        if (!WalkToAndCheckArrived(dc.transform.position, 3.5f)) return;
                         UpdateShelfSlot(dc, slot / 2, prodId, currentQty + added);
                         totalRestocked += added;
                         restockedThisPass++;
@@ -496,8 +527,8 @@ namespace SupermarketTogetherKacker.menu
                         float boxCost = GetBoxPrice(mb, prodId);
                         if (boxCost > 0f && boxCost < 500f && gd.gameFunds >= boxCost + reserveCash + 300f)
                         {
+                            if (!WalkToAndCheckArrived(dc.transform.position, 3.5f)) return;
                             lastOrderTime = Time.unscaledTime;
-                            MoveAvatarTo(dc.transform.position);
                             gd.CmdAlterFundsWithoutExperience(-boxCost);
                             totalSpent += boxCost;
                             UpdateShelfSlot(dc, slot / 2, prodId, currentQty + 12);
@@ -610,141 +641,141 @@ namespace SupermarketTogetherKacker.menu
             NetworkSpawner ns = gdm.GetComponent<NetworkSpawner>();
             if (gd == null) return;
 
-            if (autoExpand)
+            bool noSpaceLeft = false;
+
+            // 1. Smart shelf builder FIRST (only expand store if there's truly no room left!)
+            if (autoBuildShelves && ns != null && pl != null && pl.availableProducts != null)
             {
-                // 1. Unlock next product tier if affordable
-                if (pl != null && pl.unlockedProductTiers != null)
+                if (!legitMode || gd.gameFunds >= reserveCash + 250f)
                 {
-                    for (int i = 0; i < pl.unlockedProductTiers.Length; i++)
+                    HashSet<int> stockedProducts = new HashSet<int>();
+                    List<Data_Container> shelves = new List<Data_Container>();
+                    foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
                     {
-                        if (!pl.unlockedProductTiers[i] && (!legitMode || gd.gameFunds >= reserveCash + 400f))
+                        if (dc == null) continue;
+                        string n = dc.gameObject.name.ToLowerInvariant();
+                        if (n.Contains("checkout") || n.Contains("storage")) continue;
+                        shelves.Add(dc);
+                        if (dc.productInfoArray != null)
                         {
-                            pl.CmdUnlockProductTier(i);
-                            LogDecision("Croissance: Tier produit #" + i + " debloque");
-                            break;
-                        }
-                    }
-                }
-
-                // 2. Buy store & storage expansions
-                if (um != null)
-                {
-                    if (um.storeSpaceUpgrades != null)
-                    {
-                        for (int i = 0; i < um.storeSpaceUpgrades.Length; i++)
-                        {
-                            if (!um.storeSpaceUpgrades[i] && (!legitMode || gd.gameFunds >= reserveCash + um.spacePrice))
+                            for (int s = 0; s + 1 < dc.productInfoArray.Length; s += 2)
                             {
-                                um.CmdAddSpace(i);
-                                LogDecision("Croissance: Agrandissement magasin #" + i);
-                                break;
-                            }
-                        }
-                    }
-                    if (um.storageSpaceUpgrades != null)
-                    {
-                        for (int i = 0; i < um.storageSpaceUpgrades.Length; i++)
-                        {
-                            if (!um.storageSpaceUpgrades[i] && (!legitMode || gd.gameFunds >= reserveCash + um.storagePrice))
-                            {
-                                um.CmdAddStorage(i);
-                                LogDecision("Croissance: Agrandissement reserve #" + i);
-                                break;
+                                if (dc.productInfoArray[s] >= 0) stockedProducts.Add(dc.productInfoArray[s]);
                             }
                         }
                     }
 
-                    // 3. Spend franchise points on next available perk
-                    if (gd.gameFranchisePoints > 0 && um.extraUpgrades != null)
+                    int missingProd = -1;
+                    foreach (int pid in pl.availableProducts)
                     {
-                        for (int i = 0; i < um.extraUpgrades.Length; i++)
+                        if (!stockedProducts.Contains(pid)) { missingProd = pid; break; }
+                    }
+                    if (missingProd >= 0 && shelves.Count > 0)
+                    {
+                        int shelfPrefabId = -1;
+                        if (ns.buildables != null)
                         {
-                            if (!um.extraUpgrades[i])
+                            for (int i = 0; i < ns.buildables.Length; i++)
                             {
-                                um.CmdAcquirePerk(i, 1);
-                                LogDecision("Croissance: Perk #" + i + " acquis");
-                                break;
+                                if (ns.buildables[i] != null && ns.buildables[i].name.ToLowerInvariant().Contains("shelf"))
+                                {
+                                    shelfPrefabId = i;
+                                    break;
+                                }
                             }
                         }
-                    }
+                        if (shelfPrefabId < 0) shelfPrefabId = shelves[0].containerID;
+                        if (shelfPrefabId >= 0)
+                        {
+                            bool built = false;
+                            foreach (Data_Container anchor in shelves)
+                            {
+                                Vector3[] offsets = new Vector3[] { anchor.transform.right * 2.1f, -anchor.transform.right * 2.1f };
+                                foreach (Vector3 off in offsets)
+                                {
+                                    Vector3 cand = anchor.transform.position + off;
+                                    if (!Physics.Raycast(cand + Vector3.up * 0.5f, Vector3.down, 2.0f)) continue;
 
-                    // 4. Hire employees up to maxEmployees
-                    if (nm != null && nm.numberOfHiredEmployees < um.maxEmployees && (!legitMode || gd.gameFunds >= reserveCash + 200f))
-                    {
-                        int idx = nm.numberOfHiredEmployees;
-                        nm.CmdHireEmployeeData(idx, "AI_Staff_" + (idx + 1));
-                        LogDecision("Croissance: Employe embauche (#" + (idx + 1) + ")");
+                                    bool tooClose = false;
+                                    foreach (Data_Container other in shelves)
+                                    {
+                                        if (Vector3.Distance(other.transform.position, cand) < 1.4f) { tooClose = true; break; }
+                                    }
+                                    if (tooClose) continue;
+
+                                    if (Physics.CheckBox(cand + Vector3.up * 1.1f, new Vector3(0.65f, 0.8f, 0.55f), anchor.transform.rotation))
+                                        continue;
+
+                                    if (!WalkToAndCheckArrived(cand, 4.0f)) return;
+                                    ns.CmdSpawn(shelfPrefabId, cand, anchor.transform.eulerAngles);
+                                    totalShelvesBuilt++;
+                                    LogDecision("Construction: Nouveau rayon aligne (pour ID " + missingProd + ")");
+                                    built = true;
+                                    break;
+                                }
+                                if (built) break;
+                            }
+                            if (!built) noSpaceLeft = true;
+                        }
                     }
                 }
             }
 
-            // 5. Smart shelf builder for unassigned products
-            if (autoBuildShelves && ns != null && pl != null && pl.availableProducts != null)
+            if (!autoExpand) return;
+
+            // 2. Only buy store expansion when there's NO space left for new shelves (with 45s cooldown!)
+            if (um != null && noSpaceLeft && Time.unscaledTime - lastExpandTime >= 45f)
             {
-                if (legitMode && gd.gameFunds < reserveCash + 250f) return;
-
-                HashSet<int> stockedProducts = new HashSet<int>();
-                List<Data_Container> shelves = new List<Data_Container>();
-                foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
+                if (um.storeSpaceUpgrades != null)
                 {
-                    if (dc == null) continue;
-                    string n = dc.gameObject.name.ToLowerInvariant();
-                    if (n.Contains("checkout") || n.Contains("storage")) continue;
-                    shelves.Add(dc);
-                    if (dc.productInfoArray != null)
+                    for (int i = 0; i < um.storeSpaceUpgrades.Length; i++)
                     {
-                        for (int s = 0; s + 1 < dc.productInfoArray.Length; s += 2)
+                        if (!um.storeSpaceUpgrades[i] && (!legitMode || gd.gameFunds >= reserveCash + um.spacePrice + 500f))
                         {
-                            if (dc.productInfoArray[s] >= 0) stockedProducts.Add(dc.productInfoArray[s]);
-                        }
-                    }
-                }
-
-                int missingProd = -1;
-                foreach (int pid in pl.availableProducts)
-                {
-                    if (!stockedProducts.Contains(pid)) { missingProd = pid; break; }
-                }
-                if (missingProd < 0 || shelves.Count == 0) return;
-
-                int shelfPrefabId = -1;
-                if (ns.buildables != null)
-                {
-                    for (int i = 0; i < ns.buildables.Length; i++)
-                    {
-                        if (ns.buildables[i] != null && ns.buildables[i].name.ToLowerInvariant().Contains("shelf"))
-                        {
-                            shelfPrefabId = i;
+                            lastExpandTime = Time.unscaledTime;
+                            um.CmdAddSpace(i);
+                            LogDecision("Croissance: Plus de place -> Agrandissement #" + i);
                             break;
                         }
                     }
                 }
-                if (shelfPrefabId < 0) shelfPrefabId = shelves[0].containerID;
-                if (shelfPrefabId < 0) return;
+            }
 
-                foreach (Data_Container anchor in shelves)
+            // 3. Unlock next product tier only if all current shelves have room or we have high funds
+            if (pl != null && pl.unlockedProductTiers != null && Time.unscaledTime - lastExpandTime >= 30f)
+            {
+                for (int i = 0; i < pl.unlockedProductTiers.Length; i++)
                 {
-                    Vector3[] offsets = new Vector3[] { anchor.transform.right * 2.1f, -anchor.transform.right * 2.1f };
-                    foreach (Vector3 off in offsets)
+                    if (!pl.unlockedProductTiers[i] && (!legitMode || gd.gameFunds >= reserveCash + 600f))
                     {
-                        Vector3 cand = anchor.transform.position + off;
-                        if (!Physics.Raycast(cand + Vector3.up * 0.5f, Vector3.down, 2.0f)) continue;
-
-                        bool tooClose = false;
-                        foreach (Data_Container other in shelves)
-                        {
-                            if (Vector3.Distance(other.transform.position, cand) < 1.4f) { tooClose = true; break; }
-                        }
-                        if (tooClose) continue;
-
-                        if (Physics.CheckBox(cand + Vector3.up * 1.1f, new Vector3(0.65f, 0.8f, 0.55f), anchor.transform.rotation))
-                            continue;
-
-                        ns.CmdSpawn(shelfPrefabId, cand, anchor.transform.eulerAngles);
-                        totalShelvesBuilt++;
-                        LogDecision("Construction: Nouveau rayon aligne (pour ID " + missingProd + ")");
-                        return;
+                        lastExpandTime = Time.unscaledTime;
+                        pl.CmdUnlockProductTier(i);
+                        LogDecision("Croissance: Tier produit #" + i + " debloque");
+                        break;
                     }
+                }
+            }
+
+            // 4. Spend franchise points on next available perk & hire employees
+            if (um != null)
+            {
+                if (gd.gameFranchisePoints > 0 && um.extraUpgrades != null)
+                {
+                    for (int i = 0; i < um.extraUpgrades.Length; i++)
+                    {
+                        if (!um.extraUpgrades[i])
+                        {
+                            um.CmdAcquirePerk(i, 1);
+                            LogDecision("Croissance: Perk #" + i + " acquis");
+                            break;
+                        }
+                    }
+                }
+                if (nm != null && nm.numberOfHiredEmployees < um.maxEmployees && (!legitMode || gd.gameFunds >= reserveCash + 300f))
+                {
+                    int idx = nm.numberOfHiredEmployees;
+                    nm.CmdHireEmployeeData(idx, "AI_Staff_" + (idx + 1));
+                    LogDecision("Croissance: Employe embauche (#" + (idx + 1) + ")");
                 }
             }
         }

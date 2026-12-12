@@ -705,8 +705,10 @@ namespace SupermarketTogetherKacker.menu
 
         public static void ClearAllTrash()
         {
-            TrashSpawn ts = FindAnyObjectByType<TrashSpawn>();
-            if (ts != null) ts.CmdClearTrash();
+            foreach (TrashSpawn ts in FindObjectsByType<TrashSpawn>(FindObjectsSortMode.None))
+            {
+                if (ts != null) ts.CmdClearTrash();
+            }
         }
 
         public static void RecoverAllStolen()
