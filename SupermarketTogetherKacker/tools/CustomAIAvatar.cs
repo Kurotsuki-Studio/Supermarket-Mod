@@ -6,6 +6,27 @@ using UnityEngine;
 
 namespace SupermarketTogetherKacker.tools
 {
+    public class CustomAIAvatarMotion : MonoBehaviour
+    {
+        private UnityEngine.AI.NavMeshAgent parentAgent;
+
+        private void Start()
+        {
+            if (transform.parent != null)
+                parentAgent = transform.parent.GetComponent<UnityEngine.AI.NavMeshAgent>();
+        }
+
+        private void Update()
+        {
+            float t = Time.unscaledTime;
+            bool moving = parentAgent != null && parentAgent.velocity.sqrMagnitude > 0.05f;
+            float bob = moving ? Mathf.Abs(Mathf.Sin(t * 8f)) * 0.04f : Mathf.Sin(t * 2.4f) * 0.025f;
+            float lean = moving ? 6f : 0f;
+            transform.localPosition = new Vector3(0f, bob, 0f);
+            transform.localRotation = Quaternion.Euler(lean, 0f, 0f);
+        }
+    }
+
     public static class CustomAIAvatar
     {
         public const string AIName = "Kurotsuki [IA]";
@@ -137,6 +158,7 @@ namespace SupermarketTogetherKacker.tools
             mf.sharedMesh = cachedMesh;
             MeshRenderer modelMr = root.AddComponent<MeshRenderer>();
             modelMr.sharedMaterials = cachedMaterials;
+            root.AddComponent<CustomAIAvatarMotion>();
         }
 
         public static void RemoveIfPresent(GameObject npcObj)

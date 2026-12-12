@@ -36,6 +36,8 @@ namespace SupermarketTogetherKacker.menu
         private float stockTickTimer = 0f;
         private float economyTickTimer = 0f;
         private float growthTickTimer = 0f;
+        private float patrolTimer = 0f;
+        private int patrolIndex = 0;
         private float lastOrderTime = -999f;
         private int lastCheckedDay = -1;
         private NPC_Info avatarNpc = null;
@@ -146,6 +148,11 @@ namespace SupermarketTogetherKacker.menu
                     growthTickTimer = now;
                     RunGrowthLoop();
                 }
+                if (aiAvatarEnabled && now - patrolTimer >= 5.5f)
+                {
+                    patrolTimer = now;
+                    PatrolStore();
+                }
             }
             catch (Exception) { }
         }
@@ -189,14 +196,32 @@ namespace SupermarketTogetherKacker.menu
                 {
                     GameObject lp = GameObject.Find("LocalGamePlayer");
                     Vector3 spawnPos = lp != null ? lp.transform.position + lp.transform.forward * 2.0f : Vector3.zero;
+                    UnityEngine.AI.NavMeshHit hit;
+                    if (UnityEngine.AI.NavMesh.SamplePosition(spawnPos, out hit, 6.0f, UnityEngine.AI.NavMesh.AllAreas))
+                        spawnPos = hit.position;
                     fallbackAvatar = new GameObject("Kurotsuki_AI_Standalone");
                     fallbackAvatar.transform.position = spawnPos;
                     UnityEngine.AI.NavMeshAgent nav = fallbackAvatar.AddComponent<UnityEngine.AI.NavMeshAgent>();
-                    nav.speed = 6.5f;
+                    nav.speed = 5.5f;
                     nav.radius = 0.35f;
                     nav.height = 1.65f;
                     tools.CustomAIAvatar.ApplyIfNeeded(fallbackAvatar);
                     LogDecision("Avatar " + tools.CustomAIAvatar.AIName + " apparu devant toi");
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private void PatrolStore()
+        {
+            try
+            {
+                Data_Container[] containers = FindObjectsByType<Data_Container>(FindObjectsSortMode.None);
+                if (containers != null && containers.Length > 0)
+                {
+                    patrolIndex = (patrolIndex + 1) % containers.Length;
+                    if (containers[patrolIndex] != null)
+                        MoveAvatarTo(containers[patrolIndex].transform.position);
                 }
             }
             catch (Exception) { }
