@@ -581,13 +581,13 @@ namespace SupermarketTogetherKacker.menu
                         totalRestocked += added;
                         restockedThisPass++;
                     }
-                    else if (autoOrderBoxes && mb != null && currentQty <= 2 && orderedThisPass == 0 && Time.unscaledTime - lastOrderTime >= 10f)
+                    else if (autoOrderBoxes && mb != null && currentQty <= 2 && orderedThisPass < 3 && Time.unscaledTime - lastOrderTime >= 4f)
                     {
                         float boxCost = GetBoxPrice(mb, prodId);
-                        if (boxCost > 0f && boxCost < 500f && gd.gameFunds >= boxCost + reserveCash + 300f)
+                        if (boxCost > 0f && boxCost < 1000f && gd.gameFunds >= boxCost + reserveCash)
                         {
-                            if (!WalkToAndCheckArrived(dc.transform.position, 3.5f)) return;
-                            lastOrderTime = Time.unscaledTime;
+                            if (orderedThisPass == 0) lastOrderTime = Time.unscaledTime;
+                            WalkToAndCheckArrived(dc.transform.position, 3.5f);
                             gd.CmdAlterFundsWithoutExperience(-boxCost);
                             totalSpent += boxCost;
                             UpdateShelfSlot(dc, slot / 2, prodId, currentQty + 12);
@@ -782,18 +782,18 @@ namespace SupermarketTogetherKacker.menu
 
             if (!autoExpand) return;
 
-            // 2. Only buy store expansion when there's NO space left for new shelves (with 45s cooldown!)
-            if (um != null && noSpaceLeft && Time.unscaledTime - lastExpandTime >= 45f)
+            // 2. Only buy store expansion when there's NO space left for new shelves (with 30s cooldown!)
+            if (um != null && (noSpaceLeft || !autoBuildShelves) && Time.unscaledTime - lastExpandTime >= 30f)
             {
                 if (um.storeSpaceUpgrades != null)
                 {
                     for (int i = 0; i < um.storeSpaceUpgrades.Length; i++)
                     {
-                        if (!um.storeSpaceUpgrades[i] && (!legitMode || gd.gameFunds >= reserveCash + um.spacePrice + 500f))
+                        if (!um.storeSpaceUpgrades[i] && (!legitMode || gd.gameFunds >= reserveCash + um.spacePrice))
                         {
                             lastExpandTime = Time.unscaledTime;
                             um.CmdAddSpace(i);
-                            LogDecision("Croissance: Plus de place -> Agrandissement #" + i);
+                            LogDecision("Croissance: Agrandissement magasin #" + i);
                             break;
                         }
                     }
