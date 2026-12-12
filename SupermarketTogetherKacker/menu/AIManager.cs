@@ -356,45 +356,72 @@ namespace SupermarketTogetherKacker.menu
         {
             if (autoCheckout)
             {
-                ProductCheckoutSpawn[] items = FindObjectsByType<ProductCheckoutSpawn>(FindObjectsSortMode.None);
-                int scanned = 0;
-                foreach (ProductCheckoutSpawn p in items)
+                bool hasCashier = false;
+                foreach (NPC_Info npc in FindObjectsByType<NPC_Info>(FindObjectsSortMode.None))
                 {
-                    if (p != null)
+                    if (npc != null && npc.isEmployee && npc.employeeAssignedCheckoutIndex >= 0)
                     {
-                        p.CmdAddProductValueToCheckout();
-                        scanned++;
+                        hasCashier = true;
+                        break;
                     }
                 }
 
-                foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
+                if (!hasCashier)
                 {
-                    if (dc == null) continue;
-                    string n = dc.gameObject.name.ToLowerInvariant();
-                    if (!n.Contains("checkout")) continue;
-
-                    if (dc.isBroken)
+                    ProductCheckoutSpawn[] items = FindObjectsByType<ProductCheckoutSpawn>(FindObjectsSortMode.None);
+                    int scanned = 0;
+                    foreach (ProductCheckoutSpawn p in items)
                     {
-                        if (WalkToAndCheckArrived(dc.transform.position, 3.2f))
+                        if (p != null)
                         {
+                            p.CmdAddProductValueToCheckout();
+                            scanned++;
+                        }
+                    }
+
+                    foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
+                    {
+                        if (dc == null) continue;
+                        string n = dc.gameObject.name.ToLowerInvariant();
+                        if (!n.Contains("checkout")) continue;
+
+                        if (dc.isBroken)
+                        {
+                            if (WalkToAndCheckArrived(dc.transform.position, 3.2f))
+                            {
+                                dc.CmdFixBreakingEvent();
+                                LogDecision("Caisse reparee automatiquement");
+                            }
+                            return;
+                        }
+                        if (dc.checkoutProductValue > 0.01f)
+                        {
+                            if (WalkToAndCheckArrived(dc.transform.position, 3.2f))
+                            {
+                                try
+                                {
+                                    dc.CmdReceivePayment(dc.currentAmountToReturn);
+                                    totalCheckouts++;
+                                    if (scanned > 0) LogDecision("Encaissement auto (" + scanned + " art.)");
+                                }
+                                catch (Exception) { }
+                            }
+                            return;
+                        }
+                    }
+                }
+                else
+                {
+                    // Even with a cashier, still repair broken checkouts
+                    foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
+                    {
+                        if (dc != null && dc.gameObject.name.ToLowerInvariant().Contains("checkout") && dc.isBroken)
+                        {
+                            WalkToAndCheckArrived(dc.transform.position, 3.2f);
                             dc.CmdFixBreakingEvent();
                             LogDecision("Caisse reparee automatiquement");
+                            break;
                         }
-                        return;
-                    }
-                    if (dc.checkoutProductValue > 0.01f)
-                    {
-                        if (WalkToAndCheckArrived(dc.transform.position, 3.2f))
-                        {
-                            try
-                            {
-                                dc.CmdReceivePayment(dc.currentAmountToReturn);
-                                totalCheckouts++;
-                                if (scanned > 0) LogDecision("Encaissement auto (" + scanned + " art.)");
-                            }
-                            catch (Exception) { }
-                        }
-                        return;
                     }
                 }
             }
