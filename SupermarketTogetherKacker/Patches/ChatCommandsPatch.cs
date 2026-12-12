@@ -1,0 +1,451 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using Mirror;
+using SupermarketTogetherKacker.menu;
+using UnityEngine;
+
+namespace SupermarketTogetherKacker.Patches
+{
+    [HarmonyPatch(typeof(PlayerObjectController), "UserCode_CmdSendMessage__String__NetworkConnectionToClient")]
+    public class ChatCommandsPatch
+    {
+        private static readonly MethodInfo rpcChatMethod = typeof(PlayerObjectController).GetMethod(
+            "RpcReceiveChatMsg", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static string lastHandledMsg = "";
+        private static float lastHandledTime = -1f;
+
+        private static void SendChatReply(PlayerObjectController poc, string msg)
+        {
+            if (poc != null && rpcChatMethod != null)
+            {
+                rpcChatMethod.Invoke(poc, new object[] { "[MOD]", msg });
+            }
+        }
+
+        private static bool IsHost(PlayerObjectController poc)
+        {
+            return poc == null || poc.isLocalPlayer;
+        }
+
+        static void Postfix(PlayerObjectController __instance, string message)
+        {
+            if (!NetworkServer.active || !CoolGUI.chatCommandsEnabled || string.IsNullOrEmpty(message) || !message.StartsWith("!"))
+                return;
+
+            if (message == lastHandledMsg && Time.unscaledTime - lastHandledTime < 0.25f)
+                return;
+            lastHandledMsg = message;
+            lastHandledTime = Time.unscaledTime;
+
+            try
+            {
+                string[] parts = message.Trim().Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                string cmd = parts[0].ToLowerInvariant();
+                GameObject lp = GameObject.Find("LocalGamePlayer");
+                PlayerObjectController hostPoc = lp != null ? lp.GetComponent<PlayerObjectController>() : __instance;
+                GameObject gdm = GameObject.Find("GameDataManager");
+                GameData gd = gdm != null ? gdm.GetComponent<GameData>() : null;
+
+                if (CoolGUI.chatAdminOnly && !IsHost(__instance))
+                {
+                    if (cmd == "!money" || cmd == "!argent" || cmd == "!mult" || cmd == "!pts" || cmd == "!points" ||
+                        cmd == "!resetskills" || cmd == "!reset" || cmd == "!endday" || cmd == "!close" ||
+                        cmd == "!bestprices" || cmd == "!prices" || cmd == "!paybills" || cmd == "!bills" ||
+                        cmd == "!empspeed" || cmd == "!time" || cmd == "!freeze" || cmd == "!day" || cmd == "!jour" || cmd == "!night" || cmd == "!nuit")
+                    {
+                        SendChatReply(hostPoc, "Mode Admin Only actif : réservé à l'hôte.");
+                        return;
+                    }
+                }
+
+                switch (cmd)
+                {
+                    case "!help":
+                    case "!aide":
+                        SendChatReply(hostPoc, "!tp [nom] | !tpall | !up | !money <n> | !mult <n> | !pts <n> | !resetskills | !clearchat");
+                        SendChatReply(hostPoc, "!box <id> [qte] | !emptybox [n] | !rdmbox [n] | !boxes | !clean | !bestprices | !paybills");
+                        SendChatReply(hostPoc, "!trash | !stolen | !repair | !time <h m s> | !freeze | !open | !endday | !info");
+                        break;
+
+                    case "!clearchat":
+                        CoolGUI.ClearChatMessages();
+                        break;
+
+                    case "!adminonly":
+                        if (IsHost(__instance))
+                        {
+                            CoolGUI.chatAdminOnly = !CoolGUI.chatAdminOnly;
+                            SendChatReply(hostPoc, "Mode Admin Only: " + (CoolGUI.chatAdminOnly ? "ON" : "OFF"));
+                        }
+                        break;
+
+                    case "!tp":
+                        if (lp != null)
+                        {
+                            Vector3 targetPos = lp.transform.position + lp.transform.forward * 2f + Vector3.up * 0.5f;
+                            if (parts.Length >= 2)
+                            {
+                                string search = parts[1].ToLowerInvariant();
+                                foreach (PlayerObjectController poc in UnityEngine.Object.FindObjectsByType<PlayerObjectController>(FindObjectsSortMode.None))
+                                {
+                                    if (poc != null && !string.IsNullOrEmpty(poc.PlayerName) && poc.PlayerName.ToLowerInvariant().Contains(search))
+                                    {
+                                        Mods.MoveObject(poc.gameObject, targetPos);
+                                        SendChatReply(hostPoc, poc.PlayerName + " téléporté.");
+                                        break;
+                                    }
+                                }
+                            }
+                            else if (__instance != null)
+                            {
+                                Mods.MoveObject(__instance.gameObject, targetPos);
+                            }
+                        }
+                        break;
+
+                    case "!tpall":
+                        if (lp != null)
+                        {
+                            Vector3 pos = lp.transform.position + lp.transform.forward * 2f + Vector3.up * 0.5f;
+                            foreach (PlayerNetwork pn in UnityEngine.Object.FindObjectsByType<PlayerNetwork>(FindObjectsSortMode.None))
+                            {
+                                if (pn != null && !pn.isLocalPlayer) Mods.MoveObject(pn.gameObject, pos);
+                            }
+                            SendChatReply(hostPoc, "Tous les joueurs téléportés.");
+                        }
+                        break;
+
+                    case "!up":
+                    case "!fly":
+                    case "!push":
+                        if (__instance != null)
+                        {
+                            float force = 350f;
+                            if (parts.Length >= 2) float.TryParse(parts[1], out force);
+                            PlayerNetwork pn = __instance.GetComponent<PlayerNetwork>();
+                            if (pn != null) Mods.PushPlayer(pn, new Vector3(0f, force, 0f));
+                            else Mods.MoveObject(__instance.gameObject, __instance.transform.position + Vector3.up * 6f);
+                        }
+                        break;
+
+                    case "!money":
+                    case "!argent":
+                        if (gd != null && parts.Length >= 2 && float.TryParse(parts[1], out float moneyVal))
+                        {
+                            gd.CmdAlterFundsWithoutExperience(moneyVal);
+                            SendChatReply(hostPoc, "Argent: " + (moneyVal >= 0 ? "+" : "") + moneyVal + "$");
+                        }
+                        break;
+
+                    case "!mult":
+                        if (parts.Length >= 2 && float.TryParse(parts[1], out float multVal))
+                        {
+                            CoolGUI.moneyMultiplier = Mathf.Clamp(multVal, 1f, 50f);
+                            SendChatReply(hostPoc, "Multiplicateur argent: " + CoolGUI.moneyMultiplier.ToString("0.0") + "x");
+                        }
+                        break;
+
+                    case "!pts":
+                    case "!points":
+                        if (gdm != null && parts.Length >= 2 && int.TryParse(parts[1], out int ptsVal))
+                        {
+                            UpgradesManager um = gdm.GetComponent<UpgradesManager>();
+                            if (um != null)
+                            {
+                                um.CmdAcquirePerk(0, -ptsVal);
+                                SendChatReply(hostPoc, "Points: +" + ptsVal);
+                            }
+                        }
+                        break;
+
+                    case "!resetskills":
+                    case "!reset":
+                        {
+                            int lvl = CoolGUI.ResetSkillTree();
+                            if (lvl >= 0) SendChatReply(hostPoc, "Skills reset ! Points dispo: " + lvl);
+                        }
+                        break;
+
+                    case "!bestprices":
+                    case "!prices":
+                        {
+                            int n = CoolGUI.SetOptimalPrices();
+                            SendChatReply(hostPoc, "Prix optimisés sur " + n + " produits (1.85x).");
+                        }
+                        break;
+
+                    case "!paybills":
+                    case "!bills":
+                        CoolGUI.PayAllBillsAndLoan();
+                        SendChatReply(hostPoc, "Factures et prêts soldés !");
+                        break;
+
+                    case "!boxes":
+                        {
+                            int n = CoolGUI.GatherBoxesToHost(__instance != null ? __instance.gameObject : lp);
+                            SendChatReply(hostPoc, "Cartons rassemblés: " + n);
+                        }
+                        break;
+
+                    case "!emptybox":
+                    case "!cartonvide":
+                        if (gdm != null)
+                        {
+                            ManagerBlackboard mb = gdm.GetComponent<ManagerBlackboard>();
+                            int count = 1;
+                            if (parts.Length >= 2) int.TryParse(parts[1], out count);
+                            count = Mathf.Clamp(count, 1, 20);
+                            if (mb != null)
+                            {
+                                for (int i = 0; i < count; i++) mb.CmdSpawnBoxEmpty();
+                                SendChatReply(hostPoc, "Carton(s) vide(s) spawn: " + count);
+                            }
+                        }
+                        break;
+
+                    case "!box":
+                    case "!carton":
+                        if (gdm != null)
+                        {
+                            ManagerBlackboard mb = gdm.GetComponent<ManagerBlackboard>();
+                            GameObject target = __instance != null ? __instance.gameObject : lp;
+                            int prodId = 0;
+                            int qty = 12;
+                            if (parts.Length >= 2) int.TryParse(parts[1], out prodId);
+                            if (parts.Length >= 3) int.TryParse(parts[2], out qty);
+                            qty = Mathf.Clamp(qty, 1, 100);
+                            if (mb != null && target != null)
+                            {
+                                Vector3 pos = target.transform.position + target.transform.forward * 1.8f + Vector3.up * 0.6f;
+                                mb.CmdSpawnBoxFromPlayer(pos, prodId, qty, 0f);
+                                SendChatReply(hostPoc, "Carton ID " + prodId + " (x" + qty + ") spawn !");
+                            }
+                        }
+                        break;
+
+                    case "!rdmbox":
+                    case "!randombox":
+                        if (gdm != null)
+                        {
+                            ManagerBlackboard mb = gdm.GetComponent<ManagerBlackboard>();
+                            ProductListing pl = gdm.GetComponent<ProductListing>();
+                            GameObject target = __instance != null ? __instance.gameObject : lp;
+                            int count = 1;
+                            if (parts.Length >= 2) int.TryParse(parts[1], out count);
+                            count = Mathf.Clamp(count, 1, 20);
+                            int maxProd = (pl != null && pl.productsData != null && pl.productsData.Length > 1) ? pl.productsData.Length : 50;
+                            if (mb != null && target != null)
+                            {
+                                for (int i = 0; i < count; i++)
+                                {
+                                    int rId = (pl != null && pl.availableProducts != null && pl.availableProducts.Count > 0)
+                                        ? pl.availableProducts[UnityEngine.Random.Range(0, pl.availableProducts.Count)]
+                                        : UnityEngine.Random.Range(1, maxProd);
+                                    Vector3 pos = target.transform.position + target.transform.forward * (1.8f + (i / 4) * 0.6f) + target.transform.right * ((i % 4) * 0.6f - 0.9f) + Vector3.up * 0.6f;
+                                    mb.CmdSpawnBoxFromPlayer(pos, rId, 12, 1f);
+                                }
+                                SendChatReply(hostPoc, "Carton(s) aléatoire(s) spawn: " + count);
+                            }
+                        }
+                        break;
+
+                    case "!trash":
+                        CoolGUI.ClearAllTrash();
+                        SendChatReply(hostPoc, "Déchets supprimés !");
+                        break;
+
+                    case "!stolen":
+                        CoolGUI.RecoverAllStolen();
+                        SendChatReply(hostPoc, "Articles volés récupérés !");
+                        break;
+
+                    case "!repair":
+                        CoolGUI.RepairAllCheckouts();
+                        SendChatReply(hostPoc, "Caisses réparées !");
+                        break;
+
+                    case "!open":
+                        if (gd != null && !gd.isSupermarketOpen)
+                        {
+                            gd.CmdOpenSupermarket();
+                            SendChatReply(hostPoc, "Magasin ouvert !");
+                        }
+                        break;
+
+                    case "!endday":
+                    case "!close":
+                        if (gd != null)
+                        {
+                            gd.NetworktimeOfDay = 23.1f;
+                            gd.CmdEndDayFromButton();
+                            SendChatReply(hostPoc, "Fin de journée déclenchée !");
+                        }
+                        break;
+
+                    case "!freeze":
+                        CoolGUI.freezeTime = !CoolGUI.freezeTime;
+                        if (gd != null && !CoolGUI.freezeTime) gd.timeFactor = 1f;
+                        SendChatReply(hostPoc, "Heure figée: " + (CoolGUI.freezeTime ? "ON" : "OFF"));
+                        break;
+
+                    case "!day":
+                    case "!jour":
+                        if (gd != null)
+                        {
+                            gd.NetworktimeOfDay = 9f;
+                            SendChatReply(hostPoc, "Heure: 09:00:00");
+                        }
+                        break;
+
+                    case "!night":
+                    case "!nuit":
+                        if (gd != null)
+                        {
+                            gd.NetworktimeOfDay = 22f;
+                            SendChatReply(hostPoc, "Heure: 22:00:00");
+                        }
+                        break;
+
+                    case "!time":
+                        if (gd != null && parts.Length >= 2)
+                        {
+                            float targetHour = -1f;
+                            if (parts.Length >= 3 && float.TryParse(parts[1], out float h1) && float.TryParse(parts[2], out float m1))
+                            {
+                                float s1 = 0f;
+                                if (parts.Length >= 4) float.TryParse(parts[3], out s1);
+                                targetHour = h1 + (m1 / 60f) + (s1 / 3600f);
+                            }
+                            else
+                            {
+                                string raw = parts[1].ToLowerInvariant().Replace("h", ":").Replace("m", ":").Replace("s", "");
+                                string[] tParts = raw.Split(new char[] { ':' }, StringSplitOptions.RemoveEmptyEntries);
+                                if (tParts.Length >= 2 && float.TryParse(tParts[0], out float h2) && float.TryParse(tParts[1], out float m2))
+                                {
+                                    float s2 = 0f;
+                                    if (tParts.Length >= 3) float.TryParse(tParts[2], out s2);
+                                    targetHour = h2 + (m2 / 60f) + (s2 / 3600f);
+                                }
+                                else if (float.TryParse(parts[1], out float hDec))
+                                {
+                                    targetHour = hDec;
+                                }
+                            }
+
+                            if (targetHour >= 0f)
+                            {
+                                targetHour = Mathf.Clamp(targetHour, 0f, 23.999f);
+                                gd.NetworktimeOfDay = targetHour;
+                                int hh = Mathf.FloorToInt(targetHour);
+                                int mm = Mathf.FloorToInt((targetHour - hh) * 60f);
+                                int ss = Mathf.FloorToInt(((targetHour - hh) * 60f - mm) * 60f);
+                                SendChatReply(hostPoc, string.Format("Heure: {0:00}:{1:00}:{2:00}", hh, mm, ss));
+                            }
+                        }
+                        break;
+
+                    case "!clean":
+                    case "!cartons":
+                        {
+                            int count = 0;
+                            foreach (BoxData box in UnityEngine.Object.FindObjectsByType<BoxData>(FindObjectsSortMode.None))
+                            {
+                                if (box != null && box.numberOfProducts <= 0)
+                                {
+                                    Mods.DeleteObject(box.gameObject);
+                                    count++;
+                                }
+                            }
+                            SendChatReply(hostPoc, "Cartons vides supprimés: " + count);
+                        }
+                        break;
+
+                    case "!empspeed":
+                        if (parts.Length >= 2 && float.TryParse(parts[1], out float empVal))
+                        {
+                            CoolGUI.employeeSpeedMult = Mathf.Clamp(empVal, 1f, 10f);
+                            CoolGUI.customEmployeeSpeed = CoolGUI.employeeSpeedMult > 1.01f;
+                            if (!CoolGUI.customEmployeeSpeed && gdm != null)
+                            {
+                                NPC_Manager nm = gdm.GetComponent<NPC_Manager>();
+                                if (nm != null) nm.extraEmployeeSpeedFactor = 1f;
+                            }
+                            SendChatReply(hostPoc, "Vitesse employés: " + CoolGUI.employeeSpeedMult.ToString("0.0") + "x");
+                        }
+                        break;
+
+                    case "!speed":
+                        if (!IsHost(__instance))
+                        {
+                            SendChatReply(hostPoc, "!speed ne peut modifier que l'hôte (vitesse locale).");
+                            break;
+                        }
+                        if (parts.Length >= 2 && float.TryParse(parts[1], out float spdVal))
+                        {
+                            CoolGUI.playerSpeedMult = Mathf.Clamp(spdVal, 1f, 6f);
+                            CoolGUI.customPlayerSpeed = CoolGUI.playerSpeedMult > 1.01f;
+                            if (!CoolGUI.customPlayerSpeed && StarterAssets.FirstPersonController.Instance != null)
+                            {
+                                StarterAssets.FirstPersonController.Instance.MoveSpeed = 5f;
+                                StarterAssets.FirstPersonController.Instance.SprintSpeed = 10f;
+                            }
+                            SendChatReply(hostPoc, "Vitesse hôte: " + CoolGUI.playerSpeedMult.ToString("0.0") + "x");
+                        }
+                        break;
+
+                    case "!jump":
+                        if (!IsHost(__instance))
+                        {
+                            SendChatReply(hostPoc, "!jump ne peut modifier que l'hôte (saut local).");
+                            break;
+                        }
+                        if (parts.Length >= 2 && float.TryParse(parts[1], out float jmpVal))
+                        {
+                            CoolGUI.playerJumpMult = Mathf.Clamp(jmpVal, 1f, 6f);
+                            CoolGUI.customPlayerJump = CoolGUI.playerJumpMult > 1.01f;
+                            if (!CoolGUI.customPlayerJump && StarterAssets.FirstPersonController.Instance != null)
+                            {
+                                StarterAssets.FirstPersonController.Instance.JumpHeight = 1.2f;
+                            }
+                            SendChatReply(hostPoc, "Saut hôte: " + CoolGUI.playerJumpMult.ToString("0.0") + "x");
+                        }
+                        break;
+
+                    case "!info":
+                        if (gd != null)
+                        {
+                            int hh = Mathf.FloorToInt(gd.NetworktimeOfDay);
+                            int mm = Mathf.FloorToInt((gd.NetworktimeOfDay - hh) * 60f);
+                            SendChatReply(hostPoc, string.Format("Argent: {0:0.00}$ | Lvl: {1} | Pts: {2} | Heure: {3:00}:{4:00} | Mult: {5:0.0}x",
+                                gd.gameFunds, gd.gameFranchiseLevel, gd.gameFranchisePoints, hh, mm, CoolGUI.moneyMultiplier));
+                        }
+                        break;
+                }
+            }
+            catch (Exception) { }
+        }
+    }
+
+    [HarmonyPatch(typeof(ChatController), "AddToChatOutput")]
+    public class ChatOverflowFixPatch
+    {
+        static void Postfix(ChatController __instance)
+        {
+            try
+            {
+                if (__instance == null || __instance.ChatDisplayOutput == null) return;
+                __instance.ChatDisplayOutput.overflowMode = TMPro.TextOverflowModes.Truncate;
+                string txt = __instance.ChatDisplayOutput.text;
+                if (string.IsNullOrEmpty(txt)) return;
+                string[] lines = txt.Replace("\r", "").Split('\n');
+                if (lines.Length > 10)
+                {
+                    int start = lines.Length - 10;
+                    __instance.ChatDisplayOutput.text = string.Join("\n", lines, start, 10);
+                }
+            }
+            catch (Exception) { }
+        }
+    }
+}
