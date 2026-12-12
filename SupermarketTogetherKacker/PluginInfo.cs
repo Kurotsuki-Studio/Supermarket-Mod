@@ -1,4 +1,4 @@
-﻿namespace SupermarketTogetherKacker
+namespace SupermarketTogetherKacker
 {
     /// <summary>
     /// This class is used to provide information about your mod to BepInEx.
@@ -7,6 +7,6 @@
     {
         public const string GUID = "com.thediamondog.supermarkettogether.diamarketmods";
         public const string Name = "DiaMarketMods";
-        public const string Version = "3.3.4";
+        public const string Version = "3.3.5";
     }
 }

@@ -15,11 +15,13 @@ namespace SupermarketTogetherKacker.tools
         private Quaternion baseLUA, baseLLA, baseRUA, baseRLA;
         private Quaternion baseLUL, baseLLL, baseRUL, baseRLL;
         private UnityEngine.AI.NavMeshAgent parentAgent;
+        public float workUntil = -999f;
+        public Vector3 workLookTarget = Vector3.zero;
+        public bool hasWorkLookTarget = false;
 
         private void Start()
         {
-            if (transform.parent != null)
-                parentAgent = transform.parent.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            parentAgent = GetComponentInParent<UnityEngine.AI.NavMeshAgent>();
 
             if (spine != null) baseSpine = spine.localRotation;
             if (chest != null) baseChest = chest.localRotation;
@@ -36,45 +38,77 @@ namespace SupermarketTogetherKacker.tools
 
         private void LateUpdate()
         {
+            if (parentAgent == null)
+                parentAgent = GetComponentInParent<UnityEngine.AI.NavMeshAgent>();
+
             float t = Time.unscaledTime;
             bool moving = parentAgent != null && parentAgent.velocity.sqrMagnitude > 0.08f;
-            float walkCycle = moving ? Mathf.Sin(t * 7.5f) : 0f;
+            bool working = !moving && t < workUntil;
+            float walkCycle = moving ? Mathf.Sin(t * 8.0f) : 0f;
+            float workCycle = working ? Mathf.Sin(t * 11.0f) : 0f;
             float breath = Mathf.Sin(t * 2.2f);
 
-            // Lower arms naturally from T-pose + swing when walking or wave when player is close
+            // Smoothly face work target or nearby player when idle
             bool waving = false;
             if (!moving && transform.parent != null)
             {
-                GameObject lp = GameObject.Find("LocalGamePlayer");
-                if (lp != null)
+                if (working && hasWorkLookTarget)
                 {
-                    Vector3 toPlayer = lp.transform.position - transform.parent.position;
-                    toPlayer.y = 0f;
-                    float dist = toPlayer.magnitude;
-                    if (dist < 4.0f && dist > 0.2f)
+                    Vector3 toTarget = workLookTarget - transform.parent.position;
+                    toTarget.y = 0f;
+                    if (toTarget.sqrMagnitude > 0.04f)
                     {
-                        Quaternion targetRot = Quaternion.LookRotation(toPlayer);
-                        transform.parent.rotation = Quaternion.Slerp(transform.parent.rotation, targetRot, Time.unscaledDeltaTime * 3.5f);
+                        Quaternion targetRot = Quaternion.LookRotation(toTarget);
+                        transform.parent.rotation = Quaternion.Slerp(transform.parent.rotation, targetRot, Time.unscaledDeltaTime * 8.0f);
                     }
-                    if (dist < 2.6f) waving = true;
+                }
+                else
+                {
+                    GameObject lp = GameObject.Find("LocalGamePlayer");
+                    if (lp != null)
+                    {
+                        Vector3 toPlayer = lp.transform.position - transform.parent.position;
+                        toPlayer.y = 0f;
+                        float dist = toPlayer.magnitude;
+                        if (dist < 4.0f && dist > 0.2f)
+                        {
+                            Quaternion targetRot = Quaternion.LookRotation(toPlayer);
+                            transform.parent.rotation = Quaternion.Slerp(transform.parent.rotation, targetRot, Time.unscaledDeltaTime * 3.5f);
+                        }
+                        if (dist < 2.6f) waving = true;
+                    }
                 }
             }
 
             if (leftUpperArm != null)
-                leftUpperArm.localRotation = baseLUA * Quaternion.Euler(walkCycle * 22f, 0f, 66f + breath * 1.5f);
+            {
+                if (working)
+                    leftUpperArm.localRotation = baseLUA * Quaternion.Euler(-38f + workCycle * 16f, 10f, 52f);
+                else
+                    leftUpperArm.localRotation = baseLUA * Quaternion.Euler(walkCycle * 24f, 0f, 66f + breath * 1.5f);
+            }
             if (rightUpperArm != null)
             {
-                if (waving)
+                if (working)
+                    rightUpperArm.localRotation = baseRUA * Quaternion.Euler(-42f - workCycle * 18f, -10f, -52f);
+                else if (waving)
                     rightUpperArm.localRotation = baseRUA * Quaternion.Euler(-20f, 0f, 25f + Mathf.Sin(t * 7f) * 18f);
                 else
-                    rightUpperArm.localRotation = baseRUA * Quaternion.Euler(-walkCycle * 22f, 0f, -66f - breath * 1.5f);
+                    rightUpperArm.localRotation = baseRUA * Quaternion.Euler(-walkCycle * 24f, 0f, -66f - breath * 1.5f);
             }
 
             if (leftLowerArm != null)
-                leftLowerArm.localRotation = baseLLA * Quaternion.Euler(0f, 0f, 12f + (moving ? Mathf.Max(0f, -walkCycle) * 14f : 0f));
+            {
+                if (working)
+                    leftLowerArm.localRotation = baseLLA * Quaternion.Euler(-28f, 0f, 22f + workCycle * 12f);
+                else
+                    leftLowerArm.localRotation = baseLLA * Quaternion.Euler(0f, 0f, 12f + (moving ? Mathf.Max(0f, -walkCycle) * 14f : 0f));
+            }
             if (rightLowerArm != null)
             {
-                if (waving)
+                if (working)
+                    rightLowerArm.localRotation = baseRLA * Quaternion.Euler(-28f, 0f, -22f - workCycle * 12f);
+                else if (waving)
                     rightLowerArm.localRotation = baseRLA * Quaternion.Euler(0f, 0f, 35f + Mathf.Sin(t * 7f) * 15f);
                 else
                     rightLowerArm.localRotation = baseRLA * Quaternion.Euler(0f, 0f, -12f - (moving ? Mathf.Max(0f, walkCycle) * 14f : 0f));
@@ -92,9 +126,9 @@ namespace SupermarketTogetherKacker.tools
 
             // Subtle breathing & head look
             if (chest != null)
-                chest.localRotation = baseChest * Quaternion.Euler(breath * 1.5f, 0f, 0f);
+                chest.localRotation = baseChest * Quaternion.Euler((working ? 6f : 0f) + breath * 1.5f, 0f, 0f);
             if (head != null)
-                head.localRotation = baseHead * Quaternion.Euler(breath * 1.8f, Mathf.Sin(t * 0.9f) * 6f, 0f);
+                head.localRotation = baseHead * Quaternion.Euler((working ? 8f : 0f) + breath * 1.8f, working ? 0f : Mathf.Sin(t * 0.9f) * 6f, 0f);
         }
     }
 
