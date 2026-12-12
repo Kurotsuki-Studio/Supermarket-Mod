@@ -67,9 +67,25 @@ namespace SupermarketTogetherKacker.tools
         public static void ApplyIfNeeded(GameObject npcObj)
         {
             if (npcObj == null) return;
-            if (npcObj.transform.Find("KurotsukiCustomAvatar") != null) return;
+            string objPath = Path.Combine(Path.Combine(Paths.BepInExRootPath, "scripts"), "ai_model.obj");
+            Transform existing = npcObj.transform.Find("KurotsukiCustomAvatar");
+            if (!File.Exists(objPath))
+            {
+                if (existing != null)
+                {
+                    UnityEngine.Object.Destroy(existing.gameObject);
+                    foreach (SkinnedMeshRenderer smr in npcObj.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                        if (smr != null) smr.enabled = true;
+                    foreach (MeshRenderer mr in npcObj.GetComponentsInChildren<MeshRenderer>(true))
+                        if (mr != null) mr.enabled = true;
+                }
+                return;
+            }
+            if (existing != null) return;
 
-            // Hide vanilla employee renderers locally on mod clients
+            Mesh customMesh = LoadObjMesh(objPath);
+            if (customMesh == null) return;
+
             foreach (SkinnedMeshRenderer smr in npcObj.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
                 if (smr != null) smr.enabled = false;
@@ -87,73 +103,21 @@ namespace SupermarketTogetherKacker.tools
             root.transform.localPosition = Vector3.zero;
             root.transform.localRotation = Quaternion.identity;
 
-            // If user drops an ai_model.obj in BepInEx\scripts\, load it automatically
-            string objPath = Path.Combine(Path.Combine(Paths.BepInExRootPath, "scripts"), "ai_model.obj");
-            if (File.Exists(objPath))
+            GameObject modelGo = new GameObject("CustomObjModel");
+            modelGo.transform.SetParent(root.transform, false);
+            MeshFilter mf = modelGo.AddComponent<MeshFilter>();
+            mf.sharedMesh = customMesh;
+            MeshRenderer modelMr = modelGo.AddComponent<MeshRenderer>();
+            Material mat = MakeMat(Color.white, false);
+            string texPath = Path.Combine(Path.Combine(Paths.BepInExRootPath, "scripts"), "ai_texture.png");
+            if (File.Exists(texPath))
             {
-                Mesh customMesh = LoadObjMesh(objPath);
-                if (customMesh != null)
-                {
-                    GameObject modelGo = new GameObject("CustomObjModel");
-                    modelGo.transform.SetParent(root.transform, false);
-                    MeshFilter mf = modelGo.AddComponent<MeshFilter>();
-                    mf.sharedMesh = customMesh;
-                    MeshRenderer mr = modelGo.AddComponent<MeshRenderer>();
-                    Material mat = MakeMat(Color.white, false);
-                    string texPath = Path.Combine(Path.Combine(Paths.BepInExRootPath, "scripts"), "ai_texture.png");
-                    if (File.Exists(texPath))
-                    {
-                        Texture2D tex = new Texture2D(2, 2);
-                        tex.LoadImage(File.ReadAllBytes(texPath));
-                        mat.mainTexture = tex;
-                        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-                    }
-                    mr.sharedMaterial = mat;
-                    return;
-                }
+                Texture2D tex = new Texture2D(2, 2);
+                tex.LoadImage(File.ReadAllBytes(texPath));
+                mat.mainTexture = tex;
+                if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
             }
-
-            // Built-in stylized Cyber-Neko Anime Companion 3D model
-            Material darkCoat = MakeMat(new Color(0.10f, 0.11f, 0.16f));
-            Material accentCyan = MakeMat(new Color(0.0f, 0.88f, 1.0f), true);
-            Material accentPink = MakeMat(new Color(1.0f, 0.28f, 0.72f), true);
-            Material skinMat = MakeMat(new Color(0.98f, 0.87f, 0.82f));
-            Material hairMat = MakeMat(new Color(0.14f, 0.10f, 0.24f));
-
-            GameObject body = new GameObject("BodyRoot");
-            body.transform.SetParent(root.transform, false);
-            body.transform.localPosition = Vector3.zero;
-
-            // Dress / Coat
-            CreatePart(PrimitiveType.Cylinder, "Torso", body.transform, new Vector3(0f, 0.95f, 0f), new Vector3(0.42f, 0.36f, 0.32f), Vector3.zero, darkCoat);
-            CreatePart(PrimitiveType.Cylinder, "Skirt", body.transform, new Vector3(0f, 0.58f, 0f), new Vector3(0.56f, 0.20f, 0.50f), Vector3.zero, hairMat);
-            CreatePart(PrimitiveType.Cylinder, "Belt", body.transform, new Vector3(0f, 0.76f, 0f), new Vector3(0.46f, 0.04f, 0.36f), Vector3.zero, accentCyan);
-
-            // Head & Anime Hair
-            CreatePart(PrimitiveType.Sphere, "Head", body.transform, new Vector3(0f, 1.48f, 0f), new Vector3(0.36f, 0.36f, 0.36f), Vector3.zero, skinMat);
-            CreatePart(PrimitiveType.Sphere, "HairTop", body.transform, new Vector3(0f, 1.54f, -0.02f), new Vector3(0.40f, 0.36f, 0.40f), Vector3.zero, hairMat);
-            CreatePart(PrimitiveType.Cube, "HairBack", body.transform, new Vector3(0f, 1.32f, -0.16f), new Vector3(0.34f, 0.44f, 0.10f), new Vector3(8f, 0f, 0f), hairMat);
-
-            // Glowing Anime Eyes
-            CreatePart(PrimitiveType.Cube, "EyeL", body.transform, new Vector3(-0.08f, 1.48f, 0.17f), new Vector3(0.06f, 0.04f, 0.02f), Vector3.zero, accentCyan);
-            CreatePart(PrimitiveType.Cube, "EyeR", body.transform, new Vector3(0.08f, 1.48f, 0.17f), new Vector3(0.06f, 0.04f, 0.02f), Vector3.zero, accentCyan);
-
-            // Neko / Kitsune Ears
-            CreatePart(PrimitiveType.Cube, "EarL", body.transform, new Vector3(-0.14f, 1.74f, 0.02f), new Vector3(0.10f, 0.16f, 0.06f), new Vector3(0f, 0f, 22f), accentPink);
-            CreatePart(PrimitiveType.Cube, "EarR", body.transform, new Vector3(0.14f, 1.74f, 0.02f), new Vector3(0.10f, 0.16f, 0.06f), new Vector3(0f, 0f, -22f), accentPink);
-
-            // Floating Cyber Halo
-            GameObject halo = CreatePart(PrimitiveType.Cube, "Halo", body.transform, new Vector3(0f, 1.96f, 0f), new Vector3(0.28f, 0.025f, 0.28f), new Vector3(0f, 45f, 0f), accentCyan);
-
-            // Cyber Wings
-            GameObject wingL = CreatePart(PrimitiveType.Cube, "WingL", body.transform, new Vector3(-0.34f, 1.12f, -0.18f), new Vector3(0.48f, 0.16f, 0.03f), new Vector3(10f, -20f, 15f), accentCyan);
-            GameObject wingR = CreatePart(PrimitiveType.Cube, "WingR", body.transform, new Vector3(0.34f, 1.12f, -0.18f), new Vector3(0.48f, 0.16f, 0.03f), new Vector3(10f, 20f, -15f), accentCyan);
-
-            CustomAIAvatarAnimator anim = root.AddComponent<CustomAIAvatarAnimator>();
-            anim.bodyRoot = body.transform;
-            anim.halo = halo.transform;
-            anim.leftWing = wingL.transform;
-            anim.rightWing = wingR.transform;
+            modelMr.sharedMaterial = mat;
         }
 
         private static GameObject CreatePart(PrimitiveType type, string name, Transform parent, Vector3 pos, Vector3 scale, Vector3 rot, Material mat)
