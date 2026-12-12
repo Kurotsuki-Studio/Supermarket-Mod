@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
@@ -88,8 +88,6 @@ namespace SupermarketTogetherKacker.menu
         // Avatar tracking
         private NPC_Info avatarNpc = null;
         private GameObject fallbackAvatar = null;
-        private bool hireAttempted = false;
-        private float hireAttemptTime = -999f;
         private float avatarScanTimer = 0f;
         private float ensureAvatarTimer = 0f;
 
@@ -255,6 +253,7 @@ namespace SupermarketTogetherKacker.menu
 
         private void OnDestroy()
         {
+            DespawnAvatar();
             CleanupDuplicates(true);
         }
 
@@ -286,8 +285,12 @@ namespace SupermarketTogetherKacker.menu
             if (!aiEnabled)
             {
                 hasWalkTarget = false;
-                if (fallbackAvatar != null) { Destroy(fallbackAvatar); fallbackAvatar = null; }
+                DespawnAvatar();
                 return;
+            }
+            if (!aiAvatarEnabled && (avatarNpc != null || fallbackAvatar != null))
+            {
+                DespawnAvatar();
             }
             if (!NetworkServer.active) return;
 
@@ -331,6 +334,27 @@ namespace SupermarketTogetherKacker.menu
             }
         }
 
+        private void DespawnAvatar()
+        {
+            if (fallbackAvatar != null)
+            {
+                Destroy(fallbackAvatar);
+                fallbackAvatar = null;
+            }
+            if (avatarNpc != null)
+            {
+                try
+                {
+                    if (NetworkServer.active)
+                        NetworkServer.Destroy(avatarNpc.gameObject);
+                    else
+                        Destroy(avatarNpc.gameObject);
+                }
+                catch (Exception) { }
+                avatarNpc = null;
+            }
+        }
+
         private void EnsureAvatar()
         {
             if (!aiAvatarEnabled) return;
@@ -348,24 +372,61 @@ namespace SupermarketTogetherKacker.menu
                     }
                 }
 
-                if (!hireAttempted)
+                GameObject gdm = GameObject.Find("GameDataManager");
+                NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
+                if (nm != null && nm.npcAgentPrefab != null)
                 {
-                    hireAttempted = true;
-                    hireAttemptTime = Time.unscaledTime;
-                    GameObject gdm = GameObject.Find("GameDataManager");
-                    NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
-                    UpgradesManager um = gdm != null ? gdm.GetComponent<UpgradesManager>() : null;
-                    if (nm != null && um != null)
+                    Vector3 spawnPos = nm.employeeSpawnpoint != null
+                        ? nm.employeeSpawnpoint.transform.position
+                        : (GameObject.Find("LocalGamePlayer") != null ? GameObject.Find("LocalGamePlayer").transform.position + Vector3.forward * 2.0f : Vector3.zero);
+
+                    NavMeshHit hit;
+                    if (NavMesh.SamplePosition(spawnPos, out hit, 6.0f, NavMesh.AllAreas))
+                        spawnPos = hit.position;
+
+                    GameObject go = Instantiate(nm.npcAgentPrefab, spawnPos, Quaternion.identity);
+                    if (nm.employeeParentOBJ != null)
+                        go.transform.SetParent(nm.employeeParentOBJ.transform);
+
+                    Transform trashTrig = go.transform.Find("TrashTrigger");
+                    if (trashTrig != null) trashTrig.gameObject.SetActive(false);
+
+                    NPC_Info info = go.GetComponent<NPC_Info>();
+                    if (info != null)
                     {
-                        if (nm.numberOfHiredEmployees >= um.maxEmployees) um.maxEmployees = nm.numberOfHiredEmployees + 1;
-                        int idx = nm.numberOfHiredEmployees;
-                        nm.CmdHireEmployeeData(idx, tools.CustomAIAvatar.AIName);
-                        LogDecision("Embauche " + tools.CustomAIAvatar.AIName + " (#" + (idx + 1) + ")");
+                        info.NetworkNPCID = 0;
+                        info.NetworkisEmployee = true;
+                        info.NetworkNPCName = tools.CustomAIAvatar.AIName;
+                        info.salary = 0;
+                        info.state = -1;
+                        avatarNpc = info;
                     }
+
+                    NetworkServer.Spawn(go);
+
+                    NavMeshAgent nav = go.GetComponent<NavMeshAgent>();
+                    if (nav != null)
+                    {
+                        Transform sample = nm.transform.Find("AgentSample");
+                        if (sample != null)
+                        {
+                            NavMeshAgent sampleNav = sample.GetComponent<NavMeshAgent>();
+                            if (sampleNav != null) nav.agentTypeID = sampleNav.agentTypeID;
+                        }
+                        nav.enabled = true;
+                        nav.speed = 7.0f;
+                        nav.acceleration = 28f;
+                        nav.angularSpeed = 720f;
+                        nav.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
+                    }
+
+                    tools.CustomAIAvatar.ApplyIfNeeded(go);
+                    if (fallbackAvatar != null) { Destroy(fallbackAvatar); fallbackAvatar = null; }
+                    LogDecision("Avatar reseau " + tools.CustomAIAvatar.AIName + " active");
                     return;
                 }
 
-                if (Time.unscaledTime - hireAttemptTime > 2.0f && fallbackAvatar == null)
+                if (fallbackAvatar == null)
                 {
                     CleanupDuplicates(true);
                     GameObject lp = GameObject.Find("LocalGamePlayer");
@@ -381,6 +442,7 @@ namespace SupermarketTogetherKacker.menu
                     nav.angularSpeed = 720f;
                     nav.radius = 0.35f;
                     nav.height = 1.65f;
+                    nav.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
                     tools.CustomAIAvatar.ApplyIfNeeded(fallbackAvatar);
                     LogDecision("Avatar " + tools.CustomAIAvatar.AIName + " active en magasin");
                 }
@@ -554,17 +616,19 @@ namespace SupermarketTogetherKacker.menu
                 {
                     if (npc == null || npc.isEmployee) continue;
                     if (!npc.isAThief) continue;
+                    if (npc.productsIDCarrying == null || npc.productsIDCarrying.Count == 0) continue;
                     string key = "thief_" + npc.GetInstanceID();
                     if (IsTaskOnCooldown(key)) continue;
 
                     currentStatus = "Poursuit un voleur !";
-                    if (WalkToTaskAndReady(key, npc.transform.position, -npc.transform.forward, 2.3f, 8.5f))
+                    if (WalkToTaskAndReady(key, npc.transform.position, -npc.transform.forward, 2.5f, 8.5f))
                     {
                         try
                         {
-                            npc.RpcEmployeeHitThief();
+                            npc.AuxiliarAnimationPlay(0);
+                            if (avatarNpc != null) avatarNpc.RpcEmployeeHitThief();
                             totalStolenSaved++;
-                            LogDecision("Securite: Voleur intercepte !");
+                            LogDecision("Securite: Voleur neutralise !");
                             taskCooldowns[key] = Time.unscaledTime + 2.5f;
                         }
                         catch (Exception ex) { LogErrorThrottled("HitThief", ex); }
@@ -650,9 +714,11 @@ namespace SupermarketTogetherKacker.menu
                                 }
                                 try
                                 {
-                                    if (dc.checkoutProductValue > 0.01f)
+                                    NPC_Info custInfo = dc.currentNPC != null ? dc.currentNPC.GetComponent<NPC_Info>() : null;
+                                    bool readyToPay = custInfo == null || custInfo.alreadyGaveMoney;
+                                    if (dc.checkoutProductValue > 0.01f && readyToPay)
                                     {
-                                        dc.CmdReceivePayment(dc.currentAmountToReturn);
+                                        dc.CmdReceivePayment(0f);
                                         totalCheckouts++;
                                         LogDecision("Encaissement client termine");
                                     }
@@ -1128,7 +1194,7 @@ namespace SupermarketTogetherKacker.menu
             Vector3 popPos = basePos + offset;
 
             RaycastHit hit;
-            if (Physics.Raycast(new Vector3(popPos.x, basePos.y + 2.5f, popPos.z), Vector3.down, out hit, 6.0f))
+            if (Physics.Raycast(new Vector3(popPos.x, basePos.y + 2.5f, popPos.z), Vector3.down, out hit, 6.0f, ~0, QueryTriggerInteraction.Ignore))
             {
                 popPos.y = hit.point.y + 0.3f + stack * 0.52f;
             }
@@ -1461,7 +1527,7 @@ namespace SupermarketTogetherKacker.menu
                 {
                     Vector3 cand = anchor.transform.position + off;
                     RaycastHit floorHit;
-                    if (!Physics.Raycast(cand + Vector3.up * 0.8f, Vector3.down, out floorHit, 2.5f)) continue;
+                    if (!Physics.Raycast(cand + Vector3.up * 0.8f, Vector3.down, out floorHit, 2.5f, ~0, QueryTriggerInteraction.Ignore)) continue;
                     cand.y = floorHit.point.y;
 
                     NavMeshHit navHit;
@@ -1483,7 +1549,7 @@ namespace SupermarketTogetherKacker.menu
                     }
                     if (tooClose) continue;
 
-                    if (Physics.CheckBox(cand + Vector3.up * 1.1f, new Vector3(0.75f, 0.8f, 0.65f), anchor.transform.rotation))
+                    if (Physics.CheckBox(cand + Vector3.up * 1.1f, new Vector3(0.75f, 0.8f, 0.65f), anchor.transform.rotation, ~0, QueryTriggerInteraction.Ignore))
                         continue;
 
                     ns.CmdSpawn(prefabId, cand, anchor.transform.eulerAngles);
