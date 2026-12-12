@@ -112,6 +112,45 @@ namespace SupermarketTogetherKacker.menu
             }
         }
 
+        private static int GetMaxItemsPerBox(ProductListing pl, int prodId)
+        {
+            if (pl != null && pl.productsData != null && prodId >= 0 && prodId < pl.productsData.Length)
+            {
+                object pd = pl.productsData.GetValue(prodId);
+                if (pd != null)
+                {
+                    FieldInfo f = pd.GetType().GetField("maxItemsPerBox", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    if (f != null && f.GetValue(pd) is int m && m > 0) return m;
+                }
+            }
+            return 12;
+        }
+
+        private static int GetProductContainerClass(ProductListing pl, int prodId)
+        {
+            if (pl != null && pl.productsData != null && prodId >= 0 && prodId < pl.productsData.Length)
+            {
+                object pd = pl.productsData.GetValue(prodId);
+                if (pd != null)
+                {
+                    FieldInfo f = pd.GetType().GetField("productContainerClass", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    if (f != null && f.GetValue(pd) is int c) return c;
+                }
+            }
+            return 0;
+        }
+
+        private static bool IsContainerCompatible(Data_Container dc, int productContainerClass)
+        {
+            if (dc == null) return false;
+            string n = dc.gameObject.name.ToLowerInvariant();
+            bool isFridge = n.Contains("fridge") || n.Contains("cooler");
+            bool isFreezer = n.Contains("freezer");
+            if (productContainerClass == 1) return isFridge;
+            if (productContainerClass == 2) return isFreezer;
+            return !isFridge && !isFreezer;
+        }
+
         private static float GetBoxPrice(ManagerBlackboard mb, int prodId)
         {
             if (mb != null && pricePerBoxMethod != null)
@@ -502,6 +541,7 @@ namespace SupermarketTogetherKacker.menu
             GameObject gdm = GameObject.Find("GameDataManager");
             GameData gd = gdm != null ? gdm.GetComponent<GameData>() : null;
             ManagerBlackboard mb = gdm != null ? gdm.GetComponent<ManagerBlackboard>() : null;
+            ProductListing pl = gdm != null ? gdm.GetComponent<ProductListing>() : null;
             if (gd == null) return false;
 
             BoxData[] allBoxes = FindObjectsByType<BoxData>(FindObjectsSortMode.None);
@@ -544,6 +584,15 @@ namespace SupermarketTogetherKacker.menu
             }
             liveCustomersCount = custs;
 
+            HashSet<int> stockedAnywhere = new HashSet<int>();
+            foreach (Data_Container dc in storeShelves)
+            {
+                for (int slot = 0; slot + 1 < dc.productInfoArray.Length; slot += 2)
+                {
+                    if (dc.productInfoArray[slot] >= 0) stockedAnywhere.Add(dc.productInfoArray[slot]);
+                }
+            }
+
             Data_Container bestShelf = null;
             int bestSlot = -1;
             int bestProdId = -1;
@@ -563,10 +612,34 @@ namespace SupermarketTogetherKacker.menu
                         {
                             foreach (var kv in boxesByProd)
                             {
-                                if (kv.Value.Count > 0 && kv.Value[0] != null && kv.Value[0].numberOfProducts > 0)
+                                if (kv.Value.Count > 0 && kv.Value[0] != null && kv.Value[0].numberOfProducts > 0 &&
+                                    IsContainerCompatible(dc, GetProductContainerClass(pl, kv.Key)))
                                 {
                                     bestShelf = dc; bestSlot = slot; bestProdId = kv.Key; bestQty = 0; bestMode = 5;
                                     break;
+                                }
+                            }
+                        }
+                        if (bestMode == 0 && pl != null && pl.availableProducts != null)
+                        {
+                            foreach (int pid in pl.availableProducts)
+                            {
+                                if (stockedAnywhere.Contains(pid)) continue;
+                                if (!IsContainerCompatible(dc, GetProductContainerClass(pl, pid))) continue;
+
+                                if (!legitMode)
+                                {
+                                    bestShelf = dc; bestSlot = slot; bestProdId = pid; bestQty = 0; bestMode = 4;
+                                    break;
+                                }
+                                if (autoOrderBoxes && mb != null && Time.unscaledTime - lastOrderTime >= 6.0f)
+                                {
+                                    float boxCost = GetBoxPrice(mb, pid);
+                                    if (boxCost > 0f && boxCost < 1000f && gd.gameFunds >= boxCost + reserveCash)
+                                    {
+                                        bestShelf = dc; bestSlot = slot; bestProdId = pid; bestQty = 0; bestMode = 3;
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -711,18 +784,14 @@ namespace SupermarketTogetherKacker.menu
                     lastOrderTime = Time.unscaledTime;
                     gd.CmdAlterFundsWithoutExperience(-boxCost);
                     totalSpent += boxCost;
-                    if (addProductToSpawnListMethod != null)
-                    {
-                        addProductToSpawnListMethod.Invoke(mb, new object[] { bestProdId });
-                    }
-                    else
-                    {
-                        GameObject av = GetAvatarObject();
-                        Vector3 popPos = av != null ? av.transform.position + av.transform.forward * 0.8f + Vector3.up * 0.5f : bestShelf.transform.position + bestShelf.transform.forward * 1.2f;
-                        mb.CmdSpawnBoxFromPlayer(popPos, bestProdId, 12, 0f);
-                    }
+                    int maxItems = GetMaxItemsPerBox(pl, bestProdId);
+                    Vector3 popPos = mb.merchandiseSpawnpoint != null
+                        ? mb.merchandiseSpawnpoint.transform.position + new Vector3(UnityEngine.Random.Range(-0.8f, 0.8f), 0.35f, UnityEngine.Random.Range(-0.8f, 0.8f))
+                        : bestShelf.transform.position + bestShelf.transform.forward * 1.2f + Vector3.up * 0.5f;
+                    mb.CmdSpawnBoxFromPlayer(popPos, bestProdId, maxItems, 0f);
+                    if (bestQty == 0) UpdateShelfSlot(bestShelf, bestSlot / 2, bestProdId, 0);
                     totalBoxesOrdered++;
-                    LogDecision("Commande carton reel ID " + bestProdId + " (-" + boxCost.ToString("0.00") + "$)");
+                    LogDecision("Carton achete ID " + bestProdId + " (" + maxItems + " u., -" + boxCost.ToString("0.00") + "$)");
                 }
                 return true;
             }
