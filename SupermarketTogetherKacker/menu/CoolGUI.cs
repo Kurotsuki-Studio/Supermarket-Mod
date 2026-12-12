@@ -371,6 +371,12 @@ namespace SupermarketTogetherKacker.menu
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Preset: Assistant Legit (0$)", GUILayout.Height(24))) menu.AIManager.ApplyPreset(0);
+            if (GUILayout.Button("Preset: Pilote Auto Total", GUILayout.Height(24))) menu.AIManager.ApplyPreset(1);
+            if (GUILayout.Button("Preset: Mode Turbo AFK", GUILayout.Height(24))) menu.AIManager.ApplyPreset(2);
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
             GUILayout.Label("Réserve sécurité cash : <b>" + menu.AIManager.reserveCash.ToString("0") + "$</b>", GUILayout.Width(210));
             menu.AIManager.reserveCash = Mathf.Round(GUILayout.HorizontalSlider(menu.AIManager.reserveCash, 0f, 2000f) / 50f) * 50f;
             GUILayout.EndHorizontal();
@@ -397,12 +403,14 @@ namespace SupermarketTogetherKacker.menu
             menu.AIManager.aiAvatarEnabled = GUILayout.Toggle(menu.AIManager.aiAvatarEnabled, "Avatar [IA] Manager dans le monde (Visible par tous)");
 
             GUILayout.Space(6);
-            GUILayout.Label("<b><color=#FFD700>Statistiques : </color></b>"
-                + "Encaissements: " + menu.AIManager.totalCheckouts
+            GUILayout.Label("<b><color=#FFD700>Analyse en direct : </color></b>"
+                + "Clients: " + menu.AIManager.liveCustomersCount
+                + " | Ruptures/Bas: " + menu.AIManager.liveLowStockCount
+                + " | Encaissements: " + menu.AIManager.totalCheckouts
                 + " | Restock: " + menu.AIManager.totalRestocked
                 + " | Achats: " + menu.AIManager.totalBoxesOrdered + " (" + menu.AIManager.totalSpent.ToString("0") + "$)"
                 + " | Rayons: " + menu.AIManager.totalShelvesBuilt
-                + " | Volés sauvés: " + menu.AIManager.totalStolenSaved);
+                + " | Volés: " + menu.AIManager.totalStolenSaved);
 
             GUILayout.Space(4);
             GUILayout.Label("<b><color=#00FFFF>=== Journal des décisions IA ===</color></b>");

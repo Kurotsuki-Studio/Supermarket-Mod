@@ -73,10 +73,18 @@ namespace SupermarketTogetherKacker.Patches
                         if (parts.Length >= 2)
                         {
                             string sub = parts[1].ToLowerInvariant();
-                            if (sub == "legit") { menu.AIManager.legitMode = true; menu.AIManager.aiEnabled = true; }
-                            else if (sub == "turbo") { menu.AIManager.legitMode = false; menu.AIManager.aiEnabled = true; }
+                            if (sub == "legit") { menu.AIManager.ApplyPreset(0); }
+                            else if (sub == "auto") { menu.AIManager.ApplyPreset(1); }
+                            else if (sub == "turbo") { menu.AIManager.ApplyPreset(2); }
                             else if (sub == "off") { menu.AIManager.aiEnabled = false; }
                             else if (sub == "on") { menu.AIManager.aiEnabled = true; }
+                            else if (sub == "status")
+                            {
+                                SendChatReply(hostPoc, string.Format("IA: {0} | Clients: {1} | Ruptures: {2} | Caisses: {3} | Restock: {4}",
+                                    menu.AIManager.aiEnabled ? "ON" : "OFF", menu.AIManager.liveCustomersCount, menu.AIManager.liveLowStockCount,
+                                    menu.AIManager.totalCheckouts, menu.AIManager.totalRestocked));
+                                break;
+                            }
                         }
                         else { menu.AIManager.ToggleAI(); }
                         SendChatReply(hostPoc, "AI Manager: " + (menu.AIManager.aiEnabled ? "ON (" + (menu.AIManager.legitMode ? "Legit" : "Turbo") + ")" : "OFF"));

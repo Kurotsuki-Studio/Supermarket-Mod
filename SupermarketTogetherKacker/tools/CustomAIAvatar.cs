@@ -1,38 +1,91 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using BepInEx;
 using UnityEngine;
 
 namespace SupermarketTogetherKacker.tools
 {
-    public class CustomAIAvatarMotion : MonoBehaviour
+    public class CustomAIAvatarRigMotion : MonoBehaviour
     {
+        public Transform hips, spine, chest, head;
+        public Transform leftUpperArm, leftLowerArm, rightUpperArm, rightLowerArm;
+        public Transform leftUpperLeg, leftLowerLeg, rightUpperLeg, rightLowerLeg;
+
+        private Quaternion baseSpine, baseChest, baseHead;
+        private Quaternion baseLUA, baseLLA, baseRUA, baseRLA;
+        private Quaternion baseLUL, baseLLL, baseRUL, baseRLL;
         private UnityEngine.AI.NavMeshAgent parentAgent;
 
         private void Start()
         {
             if (transform.parent != null)
                 parentAgent = transform.parent.GetComponent<UnityEngine.AI.NavMeshAgent>();
+
+            if (spine != null) baseSpine = spine.localRotation;
+            if (chest != null) baseChest = chest.localRotation;
+            if (head != null) baseHead = head.localRotation;
+            if (leftUpperArm != null) baseLUA = leftUpperArm.localRotation;
+            if (leftLowerArm != null) baseLLA = leftLowerArm.localRotation;
+            if (rightUpperArm != null) baseRUA = rightUpperArm.localRotation;
+            if (rightLowerArm != null) baseRLA = rightLowerArm.localRotation;
+            if (leftUpperLeg != null) baseLUL = leftUpperLeg.localRotation;
+            if (leftLowerLeg != null) baseLLL = leftLowerLeg.localRotation;
+            if (rightUpperLeg != null) baseRUL = rightUpperLeg.localRotation;
+            if (rightLowerLeg != null) baseRLL = rightLowerLeg.localRotation;
         }
 
-        private void Update()
+        private void LateUpdate()
         {
             float t = Time.unscaledTime;
-            bool moving = parentAgent != null && parentAgent.velocity.sqrMagnitude > 0.05f;
-            float bob = moving ? Mathf.Abs(Mathf.Sin(t * 8f)) * 0.04f : Mathf.Sin(t * 2.4f) * 0.025f;
-            float lean = moving ? 6f : 0f;
-            transform.localPosition = new Vector3(0f, bob, 0f);
-            transform.localRotation = Quaternion.Euler(lean, 0f, 0f);
+            bool moving = parentAgent != null && parentAgent.velocity.sqrMagnitude > 0.08f;
+            float walkCycle = moving ? Mathf.Sin(t * 7.5f) : 0f;
+            float breath = Mathf.Sin(t * 2.2f);
+
+            // Lower arms naturally from T-pose + swing when walking
+            if (leftUpperArm != null)
+                leftUpperArm.localRotation = baseLUA * Quaternion.Euler(walkCycle * 22f, 0f, 66f + breath * 1.5f);
+            if (rightUpperArm != null)
+                rightUpperArm.localRotation = baseRUA * Quaternion.Euler(-walkCycle * 22f, 0f, -66f - breath * 1.5f);
+
+            if (leftLowerArm != null)
+                leftLowerArm.localRotation = baseLLA * Quaternion.Euler(0f, 0f, 12f + (moving ? Mathf.Max(0f, -walkCycle) * 14f : 0f));
+            if (rightLowerArm != null)
+                rightLowerArm.localRotation = baseRLA * Quaternion.Euler(0f, 0f, -12f - (moving ? Mathf.Max(0f, walkCycle) * 14f : 0f));
+
+            // Walk leg swing
+            if (leftUpperLeg != null)
+                leftUpperLeg.localRotation = baseLUL * Quaternion.Euler(-walkCycle * 26f, 0f, 0f);
+            if (rightUpperLeg != null)
+                rightUpperLeg.localRotation = baseRUL * Quaternion.Euler(walkCycle * 26f, 0f, 0f);
+            if (leftLowerLeg != null)
+                leftLowerLeg.localRotation = baseLLL * Quaternion.Euler(moving ? Mathf.Max(0f, walkCycle) * 28f : 0f, 0f, 0f);
+            if (rightLowerLeg != null)
+                rightLowerLeg.localRotation = baseRLL * Quaternion.Euler(moving ? Mathf.Max(0f, -walkCycle) * 28f : 0f, 0f, 0f);
+
+            // Subtle breathing & head look
+            if (chest != null)
+                chest.localRotation = baseChest * Quaternion.Euler(breath * 1.5f, 0f, 0f);
+            if (head != null)
+                head.localRotation = baseHead * Quaternion.Euler(breath * 1.8f, Mathf.Sin(t * 0.9f) * 6f, 0f);
         }
     }
 
     public static class CustomAIAvatar
     {
         public const string AIName = "Kurotsuki [IA]";
-        private const string AvatarNodeName = "KurotsukiCustomAvatar_V2";
+        private const string AvatarNodeName = "KurotsukiCustomAvatar_V3";
+
+        private struct BoneDef
+        {
+            public int parent;
+            public Vector3 pos;
+            public Quaternion rot;
+        }
+
         private static Mesh cachedMesh;
         private static Material[] cachedMaterials;
+        private static BoneDef[] cachedBones;
+        private static int[] cachedHuman;
 
         private static Material MakeMat(Color color, bool alphaCutout, byte[] texBytes)
         {
@@ -67,7 +120,7 @@ namespace SupermarketTogetherKacker.tools
 
         private static bool EnsureModelLoaded()
         {
-            if (cachedMesh != null && cachedMaterials != null) return true;
+            if (cachedMesh != null && cachedMaterials != null && cachedBones != null) return true;
 
             string binPath = Path.Combine(Path.Combine(Paths.BepInExRootPath, "scripts"), "ai_model.bin");
             if (!File.Exists(binPath)) return false;
@@ -77,11 +130,12 @@ namespace SupermarketTogetherKacker.tools
                 using (BinaryReader br = new BinaryReader(File.OpenRead(binPath)))
                 {
                     byte[] magic = br.ReadBytes(4);
-                    if (magic.Length < 4 || magic[0] != 'K' || magic[1] != 'M' || magic[2] != 'O' || magic[3] != 'D')
+                    if (magic.Length < 4 || magic[0] != 'K' || magic[1] != 'M' || magic[2] != 'R' || magic[3] != 'G')
                         return false;
 
                     int vertCount = br.ReadInt32();
                     int subCount = br.ReadInt32();
+                    int boneCount = br.ReadInt32();
 
                     Vector3[] verts = new Vector3[vertCount];
                     for (int i = 0; i < vertCount; i++)
@@ -95,11 +149,42 @@ namespace SupermarketTogetherKacker.tools
                     for (int i = 0; i < vertCount; i++)
                         uvs[i] = new Vector2(br.ReadSingle(), br.ReadSingle());
 
+                    BoneWeight[] bws = new BoneWeight[vertCount];
+                    for (int i = 0; i < vertCount; i++)
+                    {
+                        bws[i] = new BoneWeight
+                        {
+                            boneIndex0 = br.ReadInt32(),
+                            boneIndex1 = br.ReadInt32(),
+                            boneIndex2 = br.ReadInt32(),
+                            boneIndex3 = br.ReadInt32(),
+                            weight0 = br.ReadSingle(),
+                            weight1 = br.ReadSingle(),
+                            weight2 = br.ReadSingle(),
+                            weight3 = br.ReadSingle()
+                        };
+                    }
+
+                    BoneDef[] bones = new BoneDef[boneCount];
+                    for (int b = 0; b < boneCount; b++)
+                    {
+                        bones[b] = new BoneDef
+                        {
+                            parent = br.ReadInt32(),
+                            pos = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle()),
+                            rot = new Quaternion(br.ReadSingle(), br.ReadSingle(), br.ReadSingle(), br.ReadSingle())
+                        };
+                    }
+
+                    int[] human = new int[12];
+                    for (int h = 0; h < 12; h++) human[h] = br.ReadInt32();
+
                     Mesh mesh = new Mesh();
                     mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
                     mesh.vertices = verts;
                     mesh.normals = norms;
                     mesh.uv = uvs;
+                    mesh.boneWeights = bws;
                     mesh.subMeshCount = subCount;
 
                     Material[] mats = new Material[subCount];
@@ -122,6 +207,8 @@ namespace SupermarketTogetherKacker.tools
                     mesh.RecalculateBounds();
                     cachedMesh = mesh;
                     cachedMaterials = mats;
+                    cachedBones = bones;
+                    cachedHuman = human;
                     return true;
                 }
             }
@@ -136,9 +223,10 @@ namespace SupermarketTogetherKacker.tools
         {
             if (npcObj == null) return;
 
-            // Remove any old V1 primitive avatar if present
             Transform oldV1 = npcObj.transform.Find("KurotsukiCustomAvatar");
             if (oldV1 != null) UnityEngine.Object.Destroy(oldV1.gameObject);
+            Transform oldV2 = npcObj.transform.Find("KurotsukiCustomAvatar_V2");
+            if (oldV2 != null) UnityEngine.Object.Destroy(oldV2.gameObject);
 
             if (npcObj.transform.Find(AvatarNodeName) != null) return;
             if (!EnsureModelLoaded()) return;
@@ -154,27 +242,64 @@ namespace SupermarketTogetherKacker.tools
             root.transform.localPosition = Vector3.zero;
             root.transform.localRotation = Quaternion.identity;
 
-            MeshFilter mf = root.AddComponent<MeshFilter>();
-            mf.sharedMesh = cachedMesh;
-            MeshRenderer modelMr = root.AddComponent<MeshRenderer>();
-            modelMr.sharedMaterials = cachedMaterials;
-            root.AddComponent<CustomAIAvatarMotion>();
+            Transform[] boneTransforms = new Transform[cachedBones.Length];
+            for (int i = 0; i < cachedBones.Length; i++)
+            {
+                GameObject bgo = new GameObject("B_" + i);
+                int p = cachedBones[i].parent;
+                bgo.transform.SetParent(p >= 0 && p < i ? boneTransforms[p] : root.transform, false);
+                bgo.transform.localPosition = cachedBones[i].pos;
+                bgo.transform.localRotation = cachedBones[i].rot;
+                boneTransforms[i] = bgo.transform;
+            }
+
+            // Compute bindposes in initial T-pose
+            Matrix4x4[] bindposes = new Matrix4x4[boneTransforms.Length];
+            for (int i = 0; i < boneTransforms.Length; i++)
+            {
+                bindposes[i] = boneTransforms[i].worldToLocalMatrix * root.transform.localToWorldMatrix;
+            }
+            cachedMesh.bindposes = bindposes;
+
+            SkinnedMeshRenderer smrOut = root.AddComponent<SkinnedMeshRenderer>();
+            smrOut.sharedMesh = cachedMesh;
+            smrOut.bones = boneTransforms;
+            smrOut.rootBone = (cachedHuman[0] >= 0 && cachedHuman[0] < boneTransforms.Length) ? boneTransforms[cachedHuman[0]] : boneTransforms[0];
+            smrOut.sharedMaterials = cachedMaterials;
+            smrOut.updateWhenOffscreen = true;
+
+            CustomAIAvatarRigMotion rig = root.AddComponent<CustomAIAvatarRigMotion>();
+            rig.hips = GetBone(boneTransforms, cachedHuman[0]);
+            rig.spine = GetBone(boneTransforms, cachedHuman[1]);
+            rig.chest = GetBone(boneTransforms, cachedHuman[2]);
+            rig.head = GetBone(boneTransforms, cachedHuman[3]);
+            rig.leftUpperArm = GetBone(boneTransforms, cachedHuman[4]);
+            rig.leftLowerArm = GetBone(boneTransforms, cachedHuman[5]);
+            rig.rightUpperArm = GetBone(boneTransforms, cachedHuman[6]);
+            rig.rightLowerArm = GetBone(boneTransforms, cachedHuman[7]);
+            rig.leftUpperLeg = GetBone(boneTransforms, cachedHuman[8]);
+            rig.leftLowerLeg = GetBone(boneTransforms, cachedHuman[9]);
+            rig.rightUpperLeg = GetBone(boneTransforms, cachedHuman[10]);
+            rig.rightLowerLeg = GetBone(boneTransforms, cachedHuman[11]);
+        }
+
+        private static Transform GetBone(Transform[] arr, int idx)
+        {
+            return (idx >= 0 && idx < arr.Length) ? arr[idx] : null;
         }
 
         public static void RemoveIfPresent(GameObject npcObj)
         {
             if (npcObj == null) return;
-            Transform v1 = npcObj.transform.Find("KurotsukiCustomAvatar");
-            if (v1 != null) UnityEngine.Object.Destroy(v1.gameObject);
-            Transform v2 = npcObj.transform.Find(AvatarNodeName);
-            if (v2 != null)
+            foreach (string name in new[] { "KurotsukiCustomAvatar", "KurotsukiCustomAvatar_V2", AvatarNodeName })
             {
-                UnityEngine.Object.Destroy(v2.gameObject);
-                foreach (SkinnedMeshRenderer smr in npcObj.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-                    if (smr != null) smr.enabled = true;
-                foreach (MeshRenderer mr in npcObj.GetComponentsInChildren<MeshRenderer>(true))
-                    if (mr != null) mr.enabled = true;
+                Transform t = npcObj.transform.Find(name);
+                if (t != null) UnityEngine.Object.Destroy(t.gameObject);
             }
+            foreach (SkinnedMeshRenderer smr in npcObj.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                if (smr != null) smr.enabled = true;
+            foreach (MeshRenderer mr in npcObj.GetComponentsInChildren<MeshRenderer>(true))
+                if (mr != null) mr.enabled = true;
         }
     }
 }

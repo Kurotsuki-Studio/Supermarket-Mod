@@ -96,11 +96,13 @@ namespace SupermarketTogetherKacker.tools
                             string binPath = Path.Combine(scriptsDir, "ai_model.bin");
                             wc.DownloadFile(UpdateBaseUrl + "SupermarketTogetherKacker.pdb" + cacheBust, pdbPath + ".tmp");
                             wc.DownloadFile(UpdateBaseUrl + "SupermarketTogetherKacker.dll" + cacheBust, dllPath + ".tmp");
-                            if (!File.Exists(binPath))
+                            try
                             {
-                                try { wc.DownloadFile(UpdateBaseUrl + "ai_model.bin", binPath + ".tmp"); File.Copy(binPath + ".tmp", binPath, true); File.Delete(binPath + ".tmp"); }
-                                catch (Exception) { }
+                                wc.DownloadFile(UpdateBaseUrl + "ai_model.bin" + cacheBust, binPath + ".tmp");
+                                File.Copy(binPath + ".tmp", binPath, true);
+                                File.Delete(binPath + ".tmp");
                             }
+                            catch (Exception) { }
                             File.Copy(pdbPath + ".tmp", pdbPath, true);
                             File.Copy(dllPath + ".tmp", dllPath, true);
                             File.Delete(pdbPath + ".tmp");

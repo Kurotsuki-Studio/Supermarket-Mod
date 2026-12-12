@@ -29,6 +29,8 @@ namespace SupermarketTogetherKacker.menu
         public static int totalStolenSaved = 0;
         public static int totalShelvesBuilt = 0;
         public static float totalSpent = 0f;
+        public static int liveLowStockCount = 0;
+        public static int liveCustomersCount = 0;
         public static string currentStatus = "En veille";
         public static readonly List<string> decisionLog = new List<string>();
 
@@ -75,6 +77,32 @@ namespace SupermarketTogetherKacker.menu
             string stamp = DateTime.Now.ToString("HH:mm:ss");
             decisionLog.Add("[" + stamp + "] " + msg);
             if (decisionLog.Count > 12) decisionLog.RemoveAt(0);
+        }
+
+        public static void ApplyPreset(int preset)
+        {
+            if (preset == 0) // Assistant Legit (0$ depense)
+            {
+                legitMode = true; autoCheckout = true; autoRestock = true; autoOrderBoxes = false;
+                autoSecurity = true; autoPricing = true; autoBills = false; autoSchedule = false;
+                autoExpand = false; autoBuildShelves = false; aiEnabled = true;
+                LogDecision("Preset: Assistant Legit (0$ depense)");
+            }
+            else if (preset == 1) // Pilote Auto Total (Legit avec budget)
+            {
+                legitMode = true; autoCheckout = true; autoRestock = true; autoOrderBoxes = true;
+                autoSecurity = true; autoPricing = true; autoBills = true; autoSchedule = true;
+                autoExpand = true; autoBuildShelves = false; aiEnabled = true;
+                LogDecision("Preset: Pilote Auto Total (Legit)");
+            }
+            else if (preset == 2) // Mode Turbo AFK
+            {
+                legitMode = false; autoCheckout = true; autoRestock = true; autoOrderBoxes = false;
+                autoSecurity = true; autoPricing = true; autoBills = true; autoSchedule = true;
+                autoExpand = true; autoBuildShelves = true; aiEnabled = true;
+                LogDecision("Preset: Mode Turbo AFK");
+            }
+            currentStatus = "Actif (" + (legitMode ? "Legit" : "Turbo") + ")";
         }
 
         public static void ToggleAI()
@@ -352,6 +380,7 @@ namespace SupermarketTogetherKacker.menu
 
             int restockedThisPass = 0;
             int orderedThisPass = 0;
+            int lowStock = 0;
 
             foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
             {
@@ -390,6 +419,7 @@ namespace SupermarketTogetherKacker.menu
                     }
 
                     int targetQty = 12;
+                    if (currentQty <= 2) lowStock++;
                     if (currentQty >= targetQty) continue;
                     int needed = targetQty - currentQty;
 
@@ -441,6 +471,14 @@ namespace SupermarketTogetherKacker.menu
                     }
                 }
             }
+
+            liveLowStockCount = lowStock;
+            int custs = 0;
+            foreach (NPC_Info npc in FindObjectsByType<NPC_Info>(FindObjectsSortMode.None))
+            {
+                if (npc != null && !npc.isEmployee) custs++;
+            }
+            liveCustomersCount = custs;
 
             if (restockedThisPass > 0)
             {
