@@ -313,8 +313,14 @@ namespace SupermarketTogetherKacker.menu
                 if (containers != null && containers.Length > 0)
                 {
                     patrolIndex = (patrolIndex + 1) % containers.Length;
-                    if (containers[patrolIndex] != null)
-                        MoveAvatarTo(containers[patrolIndex].transform.position);
+                    Data_Container c = containers[patrolIndex];
+                    if (c != null)
+                    {
+                        Vector3 aislePos = c.transform.position + c.transform.forward * 1.4f;
+                        UnityEngine.AI.NavMeshHit hit;
+                        if (UnityEngine.AI.NavMesh.SamplePosition(aislePos, out hit, 3.0f, UnityEngine.AI.NavMesh.AllAreas))
+                            MoveAvatarTo(hit.position);
+                    }
                 }
             }
             catch (Exception) { }
