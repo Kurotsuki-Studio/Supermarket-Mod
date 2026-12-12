@@ -18,12 +18,15 @@ namespace SupermarketTogetherKacker.menu
         public static bool autoPricing = true;
         public static bool autoBills = true;
         public static bool autoSchedule = false;
+        public static bool autoExpand = false;
+        public static bool autoBuildShelves = false;
 
         // Telemetry
         public static int totalRestocked = 0;
         public static int totalBoxesOrdered = 0;
         public static int totalCheckouts = 0;
         public static int totalStolenSaved = 0;
+        public static int totalShelvesBuilt = 0;
         public static float totalSpent = 0f;
         public static string currentStatus = "En veille";
         public static readonly List<string> decisionLog = new List<string>();
@@ -31,6 +34,7 @@ namespace SupermarketTogetherKacker.menu
         private float fastTickTimer = 0f;
         private float stockTickTimer = 0f;
         private float economyTickTimer = 0f;
+        private float growthTickTimer = 0f;
         private int lastCheckedDay = -1;
 
         private static readonly MethodInfo updateArrayMethod = typeof(Data_Container).GetMethod(
@@ -97,6 +101,11 @@ namespace SupermarketTogetherKacker.menu
                 {
                     economyTickTimer = now;
                     RunEconomyLoop();
+                }
+                if (now - growthTickTimer >= 10.0f)
+                {
+                    growthTickTimer = now;
+                    RunGrowthLoop();
                 }
             }
             catch (Exception) { }
@@ -314,6 +323,158 @@ namespace SupermarketTogetherKacker.menu
                 {
                     gd.CmdEndDayFromButton();
                     LogDecision("Fermeture automatique de fin de journee");
+                }
+            }
+        }
+
+        private void RunGrowthLoop()
+        {
+            if (!autoExpand && !autoBuildShelves) return;
+
+            GameObject gdm = GameObject.Find("GameDataManager");
+            if (gdm == null) return;
+            GameData gd = gdm.GetComponent<GameData>();
+            UpgradesManager um = gdm.GetComponent<UpgradesManager>();
+            ProductListing pl = gdm.GetComponent<ProductListing>();
+            NPC_Manager nm = gdm.GetComponent<NPC_Manager>();
+            NetworkSpawner ns = gdm.GetComponent<NetworkSpawner>();
+            if (gd == null) return;
+
+            if (autoExpand)
+            {
+                // 1. Unlock next product tier if affordable
+                if (pl != null && pl.unlockedProductTiers != null)
+                {
+                    for (int i = 0; i < pl.unlockedProductTiers.Length; i++)
+                    {
+                        if (!pl.unlockedProductTiers[i] && (!legitMode || gd.gameFunds >= reserveCash + 400f))
+                        {
+                            pl.CmdUnlockProductTier(i);
+                            LogDecision("Croissance: Tier produit #" + i + " debloque");
+                            break;
+                        }
+                    }
+                }
+
+                // 2. Buy store & storage expansions
+                if (um != null)
+                {
+                    if (um.storeSpaceUpgrades != null)
+                    {
+                        for (int i = 0; i < um.storeSpaceUpgrades.Length; i++)
+                        {
+                            if (!um.storeSpaceUpgrades[i] && (!legitMode || gd.gameFunds >= reserveCash + um.spacePrice))
+                            {
+                                um.CmdAddSpace(i);
+                                LogDecision("Croissance: Agrandissement magasin #" + i);
+                                break;
+                            }
+                        }
+                    }
+                    if (um.storageSpaceUpgrades != null)
+                    {
+                        for (int i = 0; i < um.storageSpaceUpgrades.Length; i++)
+                        {
+                            if (!um.storageSpaceUpgrades[i] && (!legitMode || gd.gameFunds >= reserveCash + um.storagePrice))
+                            {
+                                um.CmdAddStorage(i);
+                                LogDecision("Croissance: Agrandissement reserve #" + i);
+                                break;
+                            }
+                        }
+                    }
+
+                    // 3. Spend franchise points on next available perk
+                    if (gd.gameFranchisePoints > 0 && um.extraUpgrades != null)
+                    {
+                        for (int i = 0; i < um.extraUpgrades.Length; i++)
+                        {
+                            if (!um.extraUpgrades[i])
+                            {
+                                um.CmdAcquirePerk(i, 1);
+                                LogDecision("Croissance: Perk #" + i + " acquis");
+                                break;
+                            }
+                        }
+                    }
+
+                    // 4. Hire employees up to maxEmployees
+                    if (nm != null && nm.numberOfHiredEmployees < um.maxEmployees && (!legitMode || gd.gameFunds >= reserveCash + 200f))
+                    {
+                        int idx = nm.numberOfHiredEmployees;
+                        nm.CmdHireEmployeeData(idx, "AI_Staff_" + (idx + 1));
+                        LogDecision("Croissance: Employe embauche (#" + (idx + 1) + ")");
+                    }
+                }
+            }
+
+            // 5. Smart shelf builder for unassigned products
+            if (autoBuildShelves && ns != null && pl != null && pl.availableProducts != null)
+            {
+                if (legitMode && gd.gameFunds < reserveCash + 250f) return;
+
+                HashSet<int> stockedProducts = new HashSet<int>();
+                List<Data_Container> shelves = new List<Data_Container>();
+                foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
+                {
+                    if (dc == null) continue;
+                    string n = dc.gameObject.name.ToLowerInvariant();
+                    if (n.Contains("checkout") || n.Contains("storage")) continue;
+                    shelves.Add(dc);
+                    if (dc.productInfoArray != null)
+                    {
+                        for (int s = 0; s + 1 < dc.productInfoArray.Length; s += 2)
+                        {
+                            if (dc.productInfoArray[s] >= 0) stockedProducts.Add(dc.productInfoArray[s]);
+                        }
+                    }
+                }
+
+                int missingProd = -1;
+                foreach (int pid in pl.availableProducts)
+                {
+                    if (!stockedProducts.Contains(pid)) { missingProd = pid; break; }
+                }
+                if (missingProd < 0 || shelves.Count == 0) return;
+
+                int shelfPrefabId = -1;
+                if (ns.buildables != null)
+                {
+                    for (int i = 0; i < ns.buildables.Length; i++)
+                    {
+                        if (ns.buildables[i] != null && ns.buildables[i].name.ToLowerInvariant().Contains("shelf"))
+                        {
+                            shelfPrefabId = i;
+                            break;
+                        }
+                    }
+                }
+                if (shelfPrefabId < 0) shelfPrefabId = shelves[0].containerID;
+                if (shelfPrefabId < 0) return;
+
+                foreach (Data_Container anchor in shelves)
+                {
+                    Vector3[] offsets = new Vector3[] { anchor.transform.right * 2.1f, -anchor.transform.right * 2.1f };
+                    foreach (Vector3 off in offsets)
+                    {
+                        Vector3 cand = anchor.transform.position + off;
+                        if (!Physics.Raycast(cand + Vector3.up * 0.5f, Vector3.down, 2.0f)) continue;
+
+                        bool tooClose = false;
+                        foreach (Data_Container other in shelves)
+                        {
+                            if (Vector3.Distance(other.transform.position, cand) < 1.4f) { tooClose = true; break; }
+                        }
+                        if (tooClose) continue;
+
+                        if (Physics.CheckBox(cand + Vector3.up * 1.1f, new Vector3(0.65f, 0.8f, 0.55f), anchor.transform.rotation))
+                            continue;
+
+                        ns.CmdSpawn(shelfPrefabId, cand, anchor.transform.eulerAngles);
+                        totalShelvesBuilt++;
+                        LogDecision("Construction: Nouveau rayon aligne (pour ID " + missingProd + ")");
+                        return;
+                    }
                 }
             }
         }

@@ -390,12 +390,17 @@ namespace SupermarketTogetherKacker.menu
             menu.AIManager.autoBills = GUILayout.Toggle(menu.AIManager.autoBills, "Paiement Factures Auto");
             menu.AIManager.autoSchedule = GUILayout.Toggle(menu.AIManager.autoSchedule, "Ouverture/Fermeture Auto");
             GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            menu.AIManager.autoExpand = GUILayout.Toggle(menu.AIManager.autoExpand, "Auto-Croissance (Tiers/Espace/Staff)");
+            menu.AIManager.autoBuildShelves = GUILayout.Toggle(menu.AIManager.autoBuildShelves, "Auto-Construction Rayons");
+            GUILayout.EndHorizontal();
 
             GUILayout.Space(6);
             GUILayout.Label("<b><color=#FFD700>Statistiques : </color></b>"
                 + "Encaissements: " + menu.AIManager.totalCheckouts
                 + " | Restock: " + menu.AIManager.totalRestocked
                 + " | Achats: " + menu.AIManager.totalBoxesOrdered + " (" + menu.AIManager.totalSpent.ToString("0") + "$)"
+                + " | Rayons: " + menu.AIManager.totalShelvesBuilt
                 + " | Volés sauvés: " + menu.AIManager.totalStolenSaved);
 
             GUILayout.Space(4);
