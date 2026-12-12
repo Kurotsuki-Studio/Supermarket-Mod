@@ -191,8 +191,9 @@ namespace SupermarketTogetherKacker.menu
                     growthTickTimer = now;
                     RunGrowthLoop();
                 }
-                if (aiAvatarEnabled && !hasActiveTask && now - patrolTimer >= 6.0f)
+                if (aiAvatarEnabled && (!hasActiveTask || now - currentTaskStartTime > 5.0f) && now - patrolTimer >= 6.0f)
                 {
+                    hasActiveTask = false;
                     patrolTimer = now;
                     PatrolStore();
                 }
@@ -237,6 +238,7 @@ namespace SupermarketTogetherKacker.menu
 
                 if (Time.unscaledTime - hireAttemptTime > 2.0f && fallbackAvatar == null)
                 {
+                    CleanupDuplicates(true);
                     GameObject lp = GameObject.Find("LocalGamePlayer");
                     Vector3 spawnPos = lp != null ? lp.transform.position + lp.transform.forward * 2.0f : Vector3.zero;
                     UnityEngine.AI.NavMeshHit hit;
@@ -255,6 +257,32 @@ namespace SupermarketTogetherKacker.menu
             catch (Exception) { }
         }
 
+        private void Start()
+        {
+            CleanupDuplicates(true);
+        }
+
+        private void OnDestroy()
+        {
+            CleanupDuplicates(true);
+        }
+
+        private void CleanupDuplicates(bool removeAllStandalone)
+        {
+            try
+            {
+                foreach (GameObject go in FindObjectsByType<GameObject>(FindObjectsSortMode.None))
+                {
+                    if (go != null && go.name == "Kurotsuki_AI_Standalone")
+                    {
+                        if (removeAllStandalone || go != fallbackAvatar)
+                            Destroy(go);
+                    }
+                }
+            }
+            catch (Exception) { }
+        }
+
         private Vector3 GetAvatarPos()
         {
             if (avatarNpc != null) return avatarNpc.transform.position;
@@ -264,34 +292,17 @@ namespace SupermarketTogetherKacker.menu
 
         private bool WalkToAndCheckArrived(Vector3 targetPos, float arriveDist = 3.5f)
         {
-            if (!aiAvatarEnabled) return true;
-            if (avatarNpc == null && fallbackAvatar == null)
+            if (aiAvatarEnabled)
             {
-                EnsureAvatar();
-                return true;
-            }
-
-            UnityEngine.AI.NavMeshHit hit;
-            Vector3 navTarget = UnityEngine.AI.NavMesh.SamplePosition(targetPos, out hit, 4.0f, UnityEngine.AI.NavMesh.AllAreas) ? hit.position : targetPos;
-
-            if (!hasActiveTask || Vector3.Distance(currentTaskPos, navTarget) > 1.5f)
-            {
+                if (avatarNpc == null && fallbackAvatar == null) EnsureAvatar();
+                UnityEngine.AI.NavMeshHit hit;
+                Vector3 navTarget = UnityEngine.AI.NavMesh.SamplePosition(targetPos, out hit, 4.0f, UnityEngine.AI.NavMesh.AllAreas) ? hit.position : targetPos;
                 hasActiveTask = true;
                 currentTaskPos = navTarget;
                 currentTaskStartTime = Time.unscaledTime;
+                MoveAvatarTo(navTarget);
             }
-
-            MoveAvatarTo(navTarget);
-
-            Vector3 cur = GetAvatarPos();
-            cur.y = navTarget.y;
-            float dist = Vector3.Distance(cur, navTarget);
-            bool arrived = dist <= arriveDist || (Time.unscaledTime - currentTaskStartTime >= 4.0f);
-            if (arrived)
-            {
-                hasActiveTask = false;
-            }
-            return arrived;
+            return true;
         }
 
         private void PatrolStore()
