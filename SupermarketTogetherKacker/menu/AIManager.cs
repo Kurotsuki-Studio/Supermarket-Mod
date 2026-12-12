@@ -44,6 +44,9 @@ namespace SupermarketTogetherKacker.menu
         private float lastOrderTime = -999f;
         private float lastExpandTime = -999f;
         private int lastCheckedDay = -1;
+        private bool hasActiveTask = false;
+        private Vector3 currentTaskPos = Vector3.zero;
+        private float currentTaskStartTime = -999f;
         private NPC_Info avatarNpc = null;
         private GameObject fallbackAvatar = null;
         private bool avatarConfigured = false;
@@ -188,7 +191,7 @@ namespace SupermarketTogetherKacker.menu
                     growthTickTimer = now;
                     RunGrowthLoop();
                 }
-                if (aiAvatarEnabled && now - patrolTimer >= 5.5f)
+                if (aiAvatarEnabled && !hasActiveTask && now - patrolTimer >= 6.0f)
                 {
                     patrolTimer = now;
                     PatrolStore();
@@ -259,7 +262,7 @@ namespace SupermarketTogetherKacker.menu
             return Vector3.zero;
         }
 
-        private bool WalkToAndCheckArrived(Vector3 targetPos, float arriveDist = 3.2f)
+        private bool WalkToAndCheckArrived(Vector3 targetPos, float arriveDist = 3.5f)
         {
             if (!aiAvatarEnabled) return true;
             if (avatarNpc == null && fallbackAvatar == null)
@@ -267,10 +270,28 @@ namespace SupermarketTogetherKacker.menu
                 EnsureAvatar();
                 return true;
             }
-            MoveAvatarTo(targetPos);
+
+            UnityEngine.AI.NavMeshHit hit;
+            Vector3 navTarget = UnityEngine.AI.NavMesh.SamplePosition(targetPos, out hit, 4.0f, UnityEngine.AI.NavMesh.AllAreas) ? hit.position : targetPos;
+
+            if (!hasActiveTask || Vector3.Distance(currentTaskPos, navTarget) > 1.5f)
+            {
+                hasActiveTask = true;
+                currentTaskPos = navTarget;
+                currentTaskStartTime = Time.unscaledTime;
+            }
+
+            MoveAvatarTo(navTarget);
+
             Vector3 cur = GetAvatarPos();
-            cur.y = targetPos.y;
-            return Vector3.Distance(cur, targetPos) <= arriveDist;
+            cur.y = navTarget.y;
+            float dist = Vector3.Distance(cur, navTarget);
+            bool arrived = dist <= arriveDist || (Time.unscaledTime - currentTaskStartTime >= 4.0f);
+            if (arrived)
+            {
+                hasActiveTask = false;
+            }
+            return arrived;
         }
 
         private void PatrolStore()
