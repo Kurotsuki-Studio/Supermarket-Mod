@@ -366,11 +366,7 @@ namespace SupermarketTogetherKacker.Patches
                         {
                             CoolGUI.employeeSpeedMult = Mathf.Clamp(empVal, 1f, 10f);
                             CoolGUI.customEmployeeSpeed = CoolGUI.employeeSpeedMult > 1.01f;
-                            if (!CoolGUI.customEmployeeSpeed && gdm != null)
-                            {
-                                NPC_Manager nm = gdm.GetComponent<NPC_Manager>();
-                                if (nm != null) nm.extraEmployeeSpeedFactor = 1f;
-                            }
+                            CoolGUI.ApplyEmployeeSpeed(CoolGUI.employeeSpeedMult);
                             SendChatReply(hostPoc, "Vitesse employés: " + CoolGUI.employeeSpeedMult.ToString("0.0") + "x");
                         }
                         break;

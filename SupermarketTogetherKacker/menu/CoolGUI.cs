@@ -106,6 +106,7 @@ namespace SupermarketTogetherKacker.menu
         private ChatController cachedChat = null;
         private int lastChatLen = -1;
         private float lastChatCheck = 0f;
+        private float lastEmpSpeedTick = 0f;
         private bool wasCustomPlayerSpeed = false;
         private bool wasCustomPlayerJump = false;
         private bool wasCustomEmployeeSpeed = false;
@@ -642,6 +643,28 @@ namespace SupermarketTogetherKacker.menu
                 {
                     dc.CmdFixBreakingEvent();
                 }
+            }
+        }
+
+        public static void ApplyEmployeeSpeed(float mult)
+        {
+            GameObject gdm = GameObject.Find("GameDataManager");
+            NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
+            if (nm != null)
+            {
+                nm.extraEmployeeSpeedFactor = mult;
+                nm.employeeItemPlaceWait = mult > 1.01f ? Mathf.Max(0.05f, 0.5f / mult) : 0.5f;
+            }
+            foreach (NPC_Info npc in FindObjectsByType<NPC_Info>(FindObjectsSortMode.None))
+            {
+                if (npc == null || !npc.isEmployee) continue;
+                UnityEngine.AI.NavMeshAgent agent = npc.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                if (agent != null)
+                {
+                    agent.speed = 3.5f * mult;
+                    agent.acceleration = 8f * mult;
+                }
+                npc.productItemPlaceWait = mult > 1.01f ? Mathf.Max(0.05f, 0.5f / mult) : 0.5f;
             }
         }
 
@@ -3292,16 +3315,16 @@ namespace SupermarketTogetherKacker.menu
                 }
                 if (customEmployeeSpeed)
                 {
-                    GameObject gdm = GameObject.Find("GameDataManager");
-                    NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
-                    if (nm != null) nm.extraEmployeeSpeedFactor = employeeSpeedMult;
+                    if (Time.unscaledTime - lastEmpSpeedTick > 0.5f)
+                    {
+                        lastEmpSpeedTick = Time.unscaledTime;
+                        ApplyEmployeeSpeed(employeeSpeedMult);
+                    }
                     wasCustomEmployeeSpeed = true;
                 }
                 else if (wasCustomEmployeeSpeed)
                 {
-                    GameObject gdm = GameObject.Find("GameDataManager");
-                    NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
-                    if (nm != null) nm.extraEmployeeSpeedFactor = 1f;
+                    ApplyEmployeeSpeed(1f);
                     wasCustomEmployeeSpeed = false;
                 }
                 if (customPlayerSpeed && FirstPersonController.Instance != null)
