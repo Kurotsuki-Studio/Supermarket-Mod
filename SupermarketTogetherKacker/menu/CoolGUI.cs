@@ -394,6 +394,7 @@ namespace SupermarketTogetherKacker.menu
             menu.AIManager.autoExpand = GUILayout.Toggle(menu.AIManager.autoExpand, "Auto-Croissance (Tiers/Espace/Staff)");
             menu.AIManager.autoBuildShelves = GUILayout.Toggle(menu.AIManager.autoBuildShelves, "Auto-Construction Rayons");
             GUILayout.EndHorizontal();
+            menu.AIManager.aiAvatarEnabled = GUILayout.Toggle(menu.AIManager.aiAvatarEnabled, "Avatar [IA] Manager dans le monde (Visible par tous)");
 
             GUILayout.Space(6);
             GUILayout.Label("<b><color=#FFD700>Statistiques : </color></b>"

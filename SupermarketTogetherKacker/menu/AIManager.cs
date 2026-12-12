@@ -20,6 +20,7 @@ namespace SupermarketTogetherKacker.menu
         public static bool autoSchedule = false;
         public static bool autoExpand = false;
         public static bool autoBuildShelves = false;
+        public static bool aiAvatarEnabled = true;
 
         // Telemetry
         public static int totalRestocked = 0;
@@ -36,6 +37,8 @@ namespace SupermarketTogetherKacker.menu
         private float economyTickTimer = 0f;
         private float growthTickTimer = 0f;
         private int lastCheckedDay = -1;
+        private NPC_Info avatarNpc = null;
+        private bool avatarConfigured = false;
 
         private static readonly MethodInfo updateArrayMethod = typeof(Data_Container).GetMethod(
             "CmdUpdateArrayValues", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
@@ -111,6 +114,74 @@ namespace SupermarketTogetherKacker.menu
             catch (Exception) { }
         }
 
+        private void MoveAvatarTo(Vector3 targetPos)
+        {
+            if (!aiAvatarEnabled) return;
+            try
+            {
+                if (avatarNpc == null || !avatarNpc.isEmployee)
+                {
+                    avatarConfigured = false;
+                    NPC_Info[] all = FindObjectsByType<NPC_Info>(FindObjectsSortMode.None);
+                    foreach (NPC_Info n in all)
+                    {
+                        if (n != null && n.isEmployee && n.NetworkNPCName == "[IA] Manager")
+                        {
+                            avatarNpc = n;
+                            avatarConfigured = true;
+                            break;
+                        }
+                    }
+                    if (avatarNpc == null)
+                    {
+                        foreach (NPC_Info n in all)
+                        {
+                            if (n != null && n.isEmployee) { avatarNpc = n; break; }
+                        }
+                    }
+                    if (avatarNpc == null)
+                    {
+                        GameObject gdm = GameObject.Find("GameDataManager");
+                        NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
+                        UpgradesManager um = gdm != null ? gdm.GetComponent<UpgradesManager>() : null;
+                        if (nm != null && um != null && nm.numberOfHiredEmployees == 0 && um.maxEmployees > 0)
+                        {
+                            nm.CmdHireEmployeeData(0, "[IA] Manager");
+                            LogDecision("Avatar [IA] Manager embauche dans le magasin");
+                        }
+                        return;
+                    }
+                }
+
+                if (!avatarConfigured && avatarNpc != null)
+                {
+                    avatarConfigured = true;
+                    GameObject gdm = GameObject.Find("GameDataManager");
+                    NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
+                    if (nm != null && nm.employeesArray != null)
+                    {
+                        for (int i = 0; i < nm.employeesArray.Length; i++)
+                        {
+                            if (nm.employeesArray[i] == avatarNpc.gameObject)
+                            {
+                                nm.CmdChangeEmployeeName(i, "[IA] Manager");
+                                nm.CmdChangeEmployeeHat(i, 1);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                UnityEngine.AI.NavMeshAgent agent = avatarNpc.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                if (agent != null && agent.isOnNavMesh)
+                {
+                    agent.speed = 6.5f;
+                    agent.SetDestination(targetPos);
+                }
+            }
+            catch (Exception) { }
+        }
+
         private void RunFastLoop()
         {
             if (autoCheckout)
@@ -134,6 +205,7 @@ namespace SupermarketTogetherKacker.menu
 
                     if (dc.isBroken)
                     {
+                        MoveAvatarTo(dc.transform.position);
                         dc.CmdFixBreakingEvent();
                         LogDecision("Caisse reparee automatiquement");
                     }
@@ -141,6 +213,7 @@ namespace SupermarketTogetherKacker.menu
                     {
                         try
                         {
+                            MoveAvatarTo(dc.transform.position);
                             dc.CmdReceivePayment(dc.currentAmountToReturn);
                             totalCheckouts++;
                             if (scanned > 0) LogDecision("Encaissement auto (" + scanned + " art.)");
@@ -159,6 +232,7 @@ namespace SupermarketTogetherKacker.menu
                     {
                         if (s != null)
                         {
+                            MoveAvatarTo(s.transform.position);
                             s.CmdRecoverStolenProduct();
                             totalStolenSaved++;
                         }
@@ -243,6 +317,7 @@ namespace SupermarketTogetherKacker.menu
 
                     if (added > 0)
                     {
+                        MoveAvatarTo(dc.transform.position);
                         UpdateShelfSlot(dc, slot / 2, prodId, currentQty + added);
                         totalRestocked += added;
                         restockedThisPass++;
@@ -252,6 +327,7 @@ namespace SupermarketTogetherKacker.menu
                         float boxCost = GetBoxPrice(mb, prodId);
                         if (boxCost > 0f && gd.gameFunds >= boxCost + reserveCash)
                         {
+                            MoveAvatarTo(dc.transform.position);
                             gd.CmdAlterFundsWithoutExperience(-boxCost);
                             totalSpent += boxCost;
                             UpdateShelfSlot(dc, slot / 2, prodId, currentQty + 12);
