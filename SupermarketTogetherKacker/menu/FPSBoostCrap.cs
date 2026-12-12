@@ -1,57 +1,68 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace SupermarketTogetherKacker.menu
 {
     public class FPSBoostCrap
     {
-        private static int originalQualityLevel;
-        private static ShadowQuality originalShadows;
-        private static int originalTextureMipmapLimit;
-        private static int originalAntiAliasing;
-        private static float originalShadowDistance;
-        private static bool originalRealtimeReflections;
-        private static bool originalSoftParticles;
-        private static float originalRenderScaleX;
-        private static float originalRenderScaleY;
+        private static int originalQualityLevel = -1;
+        private static ShadowQuality originalShadows = ShadowQuality.All;
+        private static int originalAntiAliasing = 2;
+        private static float originalShadowDistance = 50f;
+        private static float originalLodBias = 1f;
+        private static AnisotropicFiltering originalAniso = AnisotropicFiltering.Enable;
 
-        public static bool fpsBoost; 
-        
+        public static bool fpsBoost;
+
         public static void FPSBoost()
         {
             if (!fpsBoost)
             {
-                // Save Original
+                // Save original settings
                 originalQualityLevel = QualitySettings.GetQualityLevel();
                 originalShadows = QualitySettings.shadows;
-                originalTextureMipmapLimit = QualitySettings.globalTextureMipmapLimit;
                 originalAntiAliasing = QualitySettings.antiAliasing;
                 originalShadowDistance = QualitySettings.shadowDistance;
-                originalRealtimeReflections = QualitySettings.realtimeReflectionProbes;
-                originalSoftParticles = QualitySettings.softParticles;
-                originalRenderScaleX = ScalableBufferManager.widthScaleFactor;
-                originalRenderScaleY = ScalableBufferManager.heightScaleFactor;
-                
-                // Set Settings
-                QualitySettings.SetQualityLevel(0, true);
+                originalLodBias = QualitySettings.lodBias;
+                originalAniso = QualitySettings.anisotropicFiltering;
+
+                // Crisp high-FPS settings (keeps UI & text sharp)
                 QualitySettings.shadows = ShadowQuality.Disable;
-                QualitySettings.globalTextureMipmapLimit = 2;
+                QualitySettings.shadowDistance = 0f;
+                QualitySettings.globalTextureMipmapLimit = 1;
                 QualitySettings.antiAliasing = 0;
+                QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
                 QualitySettings.realtimeReflectionProbes = false;
                 QualitySettings.softParticles = false;
-                QualitySettings.shadowDistance = 0f;
-                ScalableBufferManager.ResizeBuffers(0.75f, 0.75f);
+                QualitySettings.lodBias = 0.6f;
+                QualitySettings.particleRaycastBudget = 16;
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = -1;
+                ScalableBufferManager.ResizeBuffers(1f, 1f);
+
+                foreach (Volume vol in Object.FindObjectsByType<Volume>(FindObjectsSortMode.None))
+                {
+                    if (vol != null) vol.enabled = false;
+                }
             }
             else
             {
-                int targetQuality = originalQualityLevel > 0 ? originalQualityLevel : Mathf.Max(0, QualitySettings.names.Length - 1);
-                QualitySettings.SetQualityLevel(targetQuality, true);
+                if (originalQualityLevel >= 0) QualitySettings.SetQualityLevel(originalQualityLevel, true);
                 QualitySettings.shadows = originalShadows != ShadowQuality.Disable ? originalShadows : ShadowQuality.All;
+                QualitySettings.shadowDistance = originalShadowDistance > 0f ? originalShadowDistance : 50f;
                 QualitySettings.globalTextureMipmapLimit = 0;
                 QualitySettings.antiAliasing = originalAntiAliasing > 0 ? originalAntiAliasing : 2;
-                QualitySettings.shadowDistance = originalShadowDistance > 0f ? originalShadowDistance : 50f;
+                QualitySettings.anisotropicFiltering = originalAniso;
                 QualitySettings.realtimeReflectionProbes = true;
                 QualitySettings.softParticles = true;
+                QualitySettings.lodBias = originalLodBias > 0f ? originalLodBias : 1f;
+                QualitySettings.particleRaycastBudget = 256;
                 ScalableBufferManager.ResizeBuffers(1f, 1f);
+
+                foreach (Volume vol in Object.FindObjectsByType<Volume>(FindObjectsSortMode.None))
+                {
+                    if (vol != null) vol.enabled = true;
+                }
             }
         }
     }

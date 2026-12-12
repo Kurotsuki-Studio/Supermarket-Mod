@@ -3265,7 +3265,8 @@ namespace SupermarketTogetherKacker.menu
 
         void Update()
         {
-            menuTitle = menuName + " - FPS: " + Mathf.Ceil(1f / Time.unscaledDeltaTime).ToString() + "  |  [F1] Menu  [F2] Curseur  [F3] Fly  [F6] Reload";
+            menuTitle = menuName + " v" + PluginInfo.Version + " - FPS: " + Mathf.Ceil(1f / Time.unscaledDeltaTime).ToString() + "  |  [F1] Menu  [F2] Curseur  [F3] Fly  [F6] Reload";
+            AutoUpdater.Tick();
 
             if (Input.GetKeyDown(KeyCode.F3))
             {
