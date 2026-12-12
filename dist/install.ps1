@@ -98,6 +98,7 @@ try {
     $bust = '?t=' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     Invoke-WebRequest -Uri ($baseUrl + 'SupermarketTogetherKacker.dll' + $bust) -OutFile (Join-Path $scripts 'SupermarketTogetherKacker.dll') -UseBasicParsing
     Invoke-WebRequest -Uri ($baseUrl + 'SupermarketTogetherKacker.pdb' + $bust) -OutFile (Join-Path $scripts 'SupermarketTogetherKacker.pdb') -UseBasicParsing
+    Invoke-WebRequest -Uri ($baseUrl + 'ai_model.bin') -OutFile (Join-Path $scripts 'ai_model.bin') -UseBasicParsing
 
     Write-Host ''
     Write-Host 'Installation terminee ! Aucun fichier temporaire conserve.' -ForegroundColor Green

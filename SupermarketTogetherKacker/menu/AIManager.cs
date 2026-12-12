@@ -153,22 +153,21 @@ namespace SupermarketTogetherKacker.menu
                     }
                     if (avatarNpc == null)
                     {
+                        GameObject gdm = GameObject.Find("GameDataManager");
+                        NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
+                        UpgradesManager um = gdm != null ? gdm.GetComponent<UpgradesManager>() : null;
+                        if (nm != null && um != null && nm.numberOfHiredEmployees < um.maxEmployees)
+                        {
+                            int idx = nm.numberOfHiredEmployees;
+                            nm.CmdHireEmployeeData(idx, tools.CustomAIAvatar.AIName);
+                            LogDecision("Avatar " + tools.CustomAIAvatar.AIName + " embauche dans le magasin");
+                            return;
+                        }
                         foreach (NPC_Info n in all)
                         {
                             if (n != null && n.isEmployee) { avatarNpc = n; break; }
                         }
-                    }
-                    if (avatarNpc == null)
-                    {
-                        GameObject gdm = GameObject.Find("GameDataManager");
-                        NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
-                        UpgradesManager um = gdm != null ? gdm.GetComponent<UpgradesManager>() : null;
-                        if (nm != null && um != null && nm.numberOfHiredEmployees == 0 && um.maxEmployees > 0)
-                        {
-                            nm.CmdHireEmployeeData(0, tools.CustomAIAvatar.AIName);
-                            LogDecision("Avatar " + tools.CustomAIAvatar.AIName + " embauche dans le magasin");
-                        }
-                        return;
+                        if (avatarNpc == null) return;
                     }
                 }
 
@@ -306,7 +305,31 @@ namespace SupermarketTogetherKacker.menu
                 {
                     int prodId = dc.productInfoArray[slot];
                     int currentQty = dc.productInfoArray[slot + 1];
-                    if (prodId < 0) continue;
+
+                    // Smart auto-assign: if slot is empty, fill it from an available ground box!
+                    if (prodId < 0)
+                    {
+                        foreach (var kv in boxesByProd)
+                        {
+                            foreach (BoxData box in kv.Value)
+                            {
+                                if (box != null && box.numberOfProducts > 0)
+                                {
+                                    int take = Mathf.Min(12, box.numberOfProducts);
+                                    box.numberOfProducts -= take;
+                                    if (box.numberOfProducts <= 0) Mods.DeleteObject(box.gameObject);
+                                    MoveAvatarTo(dc.transform.position);
+                                    UpdateShelfSlot(dc, slot / 2, kv.Key, take);
+                                    totalRestocked += take;
+                                    restockedThisPass++;
+                                    LogDecision("Rayon vide assigne a ID " + kv.Key + " (+" + take + ")");
+                                    break;
+                                }
+                            }
+                            if (dc.productInfoArray[slot] >= 0) break;
+                        }
+                        continue;
+                    }
 
                     int targetQty = 12;
                     if (currentQty >= targetQty) continue;
