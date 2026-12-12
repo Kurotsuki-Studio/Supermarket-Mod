@@ -93,6 +93,8 @@ namespace SupermarketTogetherKacker.menu
             "CmdUpdateArrayValuesStorage", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
         private static readonly MethodInfo pricePerBoxMethod = typeof(ManagerBlackboard).GetMethod(
             "PricePerBoxRetrieve", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly MethodInfo addProductToSpawnListMethod = typeof(ManagerBlackboard).GetMethod(
+            "CmdAddProductToSpawnList", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
 
         private static void UpdateShelfSlot(Data_Container dc, int slotIdx, int prodId, int qty)
         {
@@ -609,7 +611,7 @@ namespace SupermarketTogetherKacker.menu
                     {
                         bestShelf = dc; bestSlot = slot; bestProdId = prodId; bestQty = currentQty; bestMode = 4;
                     }
-                    else if (legitMode && autoOrderBoxes && mb != null && currentQty <= 4 && Time.unscaledTime - lastOrderTime >= 3.0f && (bestMode == 0 || bestMode == 5))
+                    else if (legitMode && autoOrderBoxes && mb != null && currentQty <= 4 && Time.unscaledTime - lastOrderTime >= 6.0f && (bestMode == 0 || bestMode == 5))
                     {
                         float boxCost = GetBoxPrice(mb, prodId);
                         if (boxCost > 0f && boxCost < 1000f && gd.gameFunds >= boxCost + reserveCash)
@@ -709,10 +711,18 @@ namespace SupermarketTogetherKacker.menu
                     lastOrderTime = Time.unscaledTime;
                     gd.CmdAlterFundsWithoutExperience(-boxCost);
                     totalSpent += boxCost;
-                    UpdateShelfSlot(bestShelf, bestSlot / 2, bestProdId, bestQty + 12);
-                    totalRestocked += 12;
+                    if (addProductToSpawnListMethod != null)
+                    {
+                        addProductToSpawnListMethod.Invoke(mb, new object[] { bestProdId });
+                    }
+                    else
+                    {
+                        GameObject av = GetAvatarObject();
+                        Vector3 popPos = av != null ? av.transform.position + av.transform.forward * 0.8f + Vector3.up * 0.5f : bestShelf.transform.position + bestShelf.transform.forward * 1.2f;
+                        mb.CmdSpawnBoxFromPlayer(popPos, bestProdId, 12, 0f);
+                    }
                     totalBoxesOrdered++;
-                    LogDecision("Commande legit ID " + bestProdId + " (-" + boxCost.ToString("0.00") + "$)");
+                    LogDecision("Commande carton reel ID " + bestProdId + " (-" + boxCost.ToString("0.00") + "$)");
                 }
                 return true;
             }
