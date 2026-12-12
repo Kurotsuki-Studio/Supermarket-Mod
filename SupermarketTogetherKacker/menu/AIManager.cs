@@ -1,11 +1,40 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using HarmonyLib;
 using Mirror;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace SupermarketTogetherKacker.menu
 {
+    [HarmonyPatch(typeof(NPC_Manager), "EmployeeNPCControl")]
+    public static class AIEmployeeControlOverridePatch
+    {
+        [HarmonyPrefix]
+        public static bool Prefix(NPC_Manager __instance, int __0)
+        {
+            if (!AIManager.aiEnabled || !AIManager.aiAvatarEnabled || __instance == null) return true;
+
+            GameObject npcObj = null;
+            if (__instance.employeesArray != null && __0 >= 0 && __0 < __instance.employeesArray.Length)
+                npcObj = __instance.employeesArray[__0];
+            if (npcObj == null && __instance.NPCsEmployeesArray != null && __0 >= 0 && __0 < __instance.NPCsEmployeesArray.Length)
+                npcObj = __instance.NPCsEmployeesArray[__0];
+
+            if (npcObj != null)
+            {
+                NPC_Info info = npcObj.GetComponent<NPC_Info>();
+                if (info != null && info.NetworkNPCName == tools.CustomAIAvatar.AIName)
+                {
+                    // Prevent vanilla employee AI from sending Kurotsuki [IA] to the wall rest spot
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     public class AIManager : MonoBehaviour
     {
         public static bool aiEnabled = false;
@@ -35,8 +64,7 @@ namespace SupermarketTogetherKacker.menu
         public static string currentStatus = "En veille";
         public static readonly List<string> decisionLog = new List<string>();
 
-        private float fastTickTimer = 0f;
-        private float stockTickTimer = 0f;
+        private float actionTickTimer = 0f;
         private float economyTickTimer = 0f;
         private float growthTickTimer = 0f;
         private float patrolTimer = 0f;
@@ -44,15 +72,20 @@ namespace SupermarketTogetherKacker.menu
         private float lastOrderTime = -999f;
         private float lastExpandTime = -999f;
         private int lastCheckedDay = -1;
-        private bool hasActiveTask = false;
-        private Vector3 currentTaskPos = Vector3.zero;
-        private float currentTaskStartTime = -999f;
+
+        // Active movement target state
+        private bool hasWalkTarget = false;
+        private Vector3 walkTargetPos = Vector3.zero;
+        private float walkStartTime = -999f;
+        private string activeTaskKey = "";
+
+        // Avatar tracking
         private NPC_Info avatarNpc = null;
         private GameObject fallbackAvatar = null;
-        private bool avatarConfigured = false;
         private bool hireAttempted = false;
         private float hireAttemptTime = -999f;
         private float avatarScanTimer = 0f;
+        private float ensureAvatarTimer = 0f;
 
         private static readonly MethodInfo updateArrayMethod = typeof(Data_Container).GetMethod(
             "CmdUpdateArrayValues", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
@@ -94,6 +127,22 @@ namespace SupermarketTogetherKacker.menu
             if (decisionLog.Count > 12) decisionLog.RemoveAt(0);
         }
 
+        private static void EnableSmartDefaultsIfAllOff()
+        {
+            if (!autoOrderBoxes && !autoBuildShelves && !autoExpand && !autoBills && !autoSchedule)
+            {
+                autoCheckout = true;
+                autoRestock = true;
+                autoOrderBoxes = true;
+                autoSecurity = true;
+                autoPricing = true;
+                autoBills = true;
+                autoSchedule = true;
+                autoExpand = false;
+                autoBuildShelves = true;
+            }
+        }
+
         public static void ApplyPreset(int preset)
         {
             if (preset == 0) // Assistant Legit (0$ depense)
@@ -107,7 +156,7 @@ namespace SupermarketTogetherKacker.menu
             {
                 legitMode = true; autoCheckout = true; autoRestock = true; autoOrderBoxes = true;
                 autoSecurity = true; autoPricing = true; autoBills = true; autoSchedule = true;
-                autoExpand = true; autoBuildShelves = false; aiEnabled = true;
+                autoExpand = true; autoBuildShelves = true; aiEnabled = true;
                 LogDecision("Preset: Pilote Auto Total (Legit)");
             }
             else if (preset == 2) // Mode Turbo AFK
@@ -118,14 +167,32 @@ namespace SupermarketTogetherKacker.menu
                 LogDecision("Preset: Mode Turbo AFK");
             }
             currentStatus = "Actif (" + (legitMode ? "Legit" : "Turbo") + ")";
+            var gui = UnityEngine.Object.FindFirstObjectByType<CoolGUI>(); if (gui != null) gui.SaveSettings();
         }
 
         public static void ToggleAI()
         {
             aiEnabled = !aiEnabled;
+            if (aiEnabled) EnableSmartDefaultsIfAllOff();
             currentStatus = aiEnabled ? "Actif (" + (legitMode ? "Legit" : "Turbo") + ")" : "En veille";
             LogDecision(aiEnabled ? "Bot IA demarre (" + (legitMode ? "Legit" : "Turbo") + ")" : "Bot IA arrete");
             Notify.Send(aiEnabled ? "AI Manager ON (" + (legitMode ? "Legit" : "Turbo") + ")" : "AI Manager OFF", Notify.NotificationType.Info);
+            var gui = UnityEngine.Object.FindFirstObjectByType<CoolGUI>(); if (gui != null) gui.SaveSettings();
+        }
+
+        private void Start()
+        {
+            CleanupDuplicates(true);
+            if (aiEnabled)
+            {
+                EnableSmartDefaultsIfAllOff();
+                currentStatus = "Actif (" + (legitMode ? "Legit" : "Turbo") + ")";
+            }
+        }
+
+        private void OnDestroy()
+        {
+            CleanupDuplicates(true);
         }
 
         private void Update()
@@ -159,6 +226,7 @@ namespace SupermarketTogetherKacker.menu
 
             if (!aiEnabled)
             {
+                hasWalkTarget = false;
                 if (fallbackAvatar != null) { Destroy(fallbackAvatar); fallbackAvatar = null; }
                 return;
             }
@@ -167,35 +235,29 @@ namespace SupermarketTogetherKacker.menu
             try
             {
                 float now = Time.unscaledTime;
-                if (aiAvatarEnabled && avatarNpc == null && now - avatarScanTimer >= 1.5f)
+
+                if (aiAvatarEnabled && avatarNpc == null && now - ensureAvatarTimer >= 1.5f)
                 {
+                    ensureAvatarTimer = now;
                     EnsureAvatar();
                 }
-                if (now - fastTickTimer >= 0.6f)
+
+                if (now - actionTickTimer >= 0.45f)
                 {
-                    fastTickTimer = now;
-                    RunFastLoop();
+                    actionTickTimer = now;
+                    RunNextStoreTask();
                 }
-                if (now - stockTickTimer >= 2.5f)
-                {
-                    stockTickTimer = now;
-                    RunStockLoop();
-                }
+
                 if (now - economyTickTimer >= 6.0f)
                 {
                     economyTickTimer = now;
                     RunEconomyLoop();
                 }
-                if (now - growthTickTimer >= 10.0f)
+
+                if (now - growthTickTimer >= 8.0f)
                 {
                     growthTickTimer = now;
                     RunGrowthLoop();
-                }
-                if (aiAvatarEnabled && (!hasActiveTask || now - currentTaskStartTime > 5.0f) && now - patrolTimer >= 6.0f)
-                {
-                    hasActiveTask = false;
-                    patrolTimer = now;
-                    PatrolStore();
                 }
             }
             catch (Exception) { }
@@ -212,7 +274,6 @@ namespace SupermarketTogetherKacker.menu
                     if (n != null && n.isEmployee && n.NetworkNPCName == tools.CustomAIAvatar.AIName)
                     {
                         avatarNpc = n;
-                        avatarConfigured = true;
                         if (fallbackAvatar != null) { Destroy(fallbackAvatar); fallbackAvatar = null; }
                         tools.CustomAIAvatar.ApplyIfNeeded(avatarNpc.gameObject);
                         return;
@@ -241,13 +302,13 @@ namespace SupermarketTogetherKacker.menu
                     CleanupDuplicates(true);
                     GameObject lp = GameObject.Find("LocalGamePlayer");
                     Vector3 spawnPos = lp != null ? lp.transform.position + lp.transform.forward * 2.0f : Vector3.zero;
-                    UnityEngine.AI.NavMeshHit hit;
-                    if (UnityEngine.AI.NavMesh.SamplePosition(spawnPos, out hit, 6.0f, UnityEngine.AI.NavMesh.AllAreas))
+                    NavMeshHit hit;
+                    if (NavMesh.SamplePosition(spawnPos, out hit, 6.0f, NavMesh.AllAreas))
                         spawnPos = hit.position;
                     fallbackAvatar = new GameObject("Kurotsuki_AI_Standalone");
                     fallbackAvatar.transform.position = spawnPos;
-                    UnityEngine.AI.NavMeshAgent nav = fallbackAvatar.AddComponent<UnityEngine.AI.NavMeshAgent>();
-                    nav.speed = 5.5f;
+                    NavMeshAgent nav = fallbackAvatar.AddComponent<NavMeshAgent>();
+                    nav.speed = 6.5f;
                     nav.radius = 0.35f;
                     nav.height = 1.65f;
                     tools.CustomAIAvatar.ApplyIfNeeded(fallbackAvatar);
@@ -255,16 +316,6 @@ namespace SupermarketTogetherKacker.menu
                 }
             }
             catch (Exception) { }
-        }
-
-        private void Start()
-        {
-            CleanupDuplicates(true);
-        }
-
-        private void OnDestroy()
-        {
-            CleanupDuplicates(true);
         }
 
         private void CleanupDuplicates(bool removeAllStandalone)
@@ -283,83 +334,104 @@ namespace SupermarketTogetherKacker.menu
             catch (Exception) { }
         }
 
-        private Vector3 GetAvatarPos()
+        private GameObject GetAvatarObject()
         {
-            if (avatarNpc != null) return avatarNpc.transform.position;
-            if (fallbackAvatar != null) return fallbackAvatar.transform.position;
-            return Vector3.zero;
+            if (avatarNpc != null) return avatarNpc.gameObject;
+            return fallbackAvatar;
         }
 
-        private bool WalkToAndCheckArrived(Vector3 targetPos, float arriveDist = 3.5f)
+        private Vector3 FindWalkablePointNear(Vector3 targetPos, Vector3 preferFrontDir)
         {
-            if (aiAvatarEnabled)
+            Vector3 candidate = targetPos + preferFrontDir.normalized * 1.35f;
+            NavMeshHit hit;
+            if (NavMesh.SamplePosition(candidate, out hit, 2.5f, NavMesh.AllAreas))
+                return hit.position;
+            if (NavMesh.SamplePosition(targetPos, out hit, 3.5f, NavMesh.AllAreas))
+                return hit.position;
+            return targetPos;
+        }
+
+        private bool WalkToTaskAndReady(string taskKey, Vector3 worldPos, Vector3 frontDir, float arriveDist = 2.6f)
+        {
+            if (!aiAvatarEnabled) return true;
+
+            GameObject av = GetAvatarObject();
+            if (av == null)
             {
-                if (avatarNpc == null && fallbackAvatar == null) EnsureAvatar();
-                UnityEngine.AI.NavMeshHit hit;
-                Vector3 navTarget = UnityEngine.AI.NavMesh.SamplePosition(targetPos, out hit, 4.0f, UnityEngine.AI.NavMesh.AllAreas) ? hit.position : targetPos;
-                hasActiveTask = true;
-                currentTaskPos = navTarget;
-                currentTaskStartTime = Time.unscaledTime;
-                MoveAvatarTo(navTarget);
+                EnsureAvatar();
+                av = GetAvatarObject();
+                if (av == null) return true;
             }
-            return true;
+
+            Vector3 navDest = FindWalkablePointNear(worldPos, frontDir);
+            if (!hasWalkTarget || activeTaskKey != taskKey)
+            {
+                activeTaskKey = taskKey;
+                walkTargetPos = navDest;
+                walkStartTime = Time.unscaledTime;
+                hasWalkTarget = true;
+            }
+
+            NavMeshAgent agent = av.GetComponent<NavMeshAgent>();
+            if (agent != null && agent.isOnNavMesh)
+            {
+                agent.isStopped = false;
+                agent.speed = 6.5f;
+                agent.stoppingDistance = 0.8f;
+                agent.SetDestination(walkTargetPos);
+            }
+
+            float dist = Vector3.Distance(av.transform.position, walkTargetPos);
+            float elapsed = Time.unscaledTime - walkStartTime;
+            if (dist <= arriveDist || elapsed >= 4.0f)
+            {
+                hasWalkTarget = false;
+                return true;
+            }
+            return false;
         }
 
-        private void PatrolStore()
+        private void RunNextStoreTask()
         {
-            try
+            // 1. Security: Stolen products
+            if (autoSecurity)
             {
-                Data_Container[] containers = FindObjectsByType<Data_Container>(FindObjectsSortMode.None);
-                if (containers != null && containers.Length > 0)
+                StolenProductSpawn[] stolen = FindObjectsByType<StolenProductSpawn>(FindObjectsSortMode.None);
+                if (stolen != null)
                 {
-                    patrolIndex = (patrolIndex + 1) % containers.Length;
-                    Data_Container c = containers[patrolIndex];
-                    if (c != null)
+                    foreach (StolenProductSpawn s in stolen)
                     {
-                        Vector3 aislePos = c.transform.position + c.transform.forward * 1.4f;
-                        UnityEngine.AI.NavMeshHit hit;
-                        if (UnityEngine.AI.NavMesh.SamplePosition(aislePos, out hit, 3.0f, UnityEngine.AI.NavMesh.AllAreas))
-                            MoveAvatarTo(hit.position);
+                        if (s == null) continue;
+                        currentStatus = "Recupere article vole";
+                        if (WalkToTaskAndReady("stolen_" + s.GetInstanceID(), s.transform.position, Vector3.zero, 2.5f))
+                        {
+                            s.CmdRecoverStolenProduct();
+                            totalStolenSaved++;
+                            LogDecision("Securite: article vole recupere");
+                        }
+                        return;
+                    }
+                }
+
+                // 2. Cleanliness: Trash on the floor
+                TrashSpawn[] trash = FindObjectsByType<TrashSpawn>(FindObjectsSortMode.None);
+                if (trash != null)
+                {
+                    foreach (TrashSpawn ts in trash)
+                    {
+                        if (ts == null) continue;
+                        currentStatus = "Nettoie le sol";
+                        if (WalkToTaskAndReady("trash_" + ts.GetInstanceID(), ts.transform.position, Vector3.zero, 2.8f))
+                        {
+                            ts.CmdClearTrash();
+                            LogDecision("Entretien: dechet nettoye");
+                        }
+                        return;
                     }
                 }
             }
-            catch (Exception) { }
-        }
 
-        private void MoveAvatarTo(Vector3 targetPos)
-        {
-            if (!aiAvatarEnabled) return;
-            try
-            {
-                if (avatarNpc == null || !avatarNpc.isEmployee)
-                {
-                    EnsureAvatar();
-                }
-
-                if (avatarNpc != null)
-                {
-                    UnityEngine.AI.NavMeshAgent agent = avatarNpc.GetComponent<UnityEngine.AI.NavMeshAgent>();
-                    if (agent != null && agent.isOnNavMesh)
-                    {
-                        agent.speed = 6.5f;
-                        agent.SetDestination(targetPos);
-                    }
-                }
-                else if (fallbackAvatar != null)
-                {
-                    UnityEngine.AI.NavMeshAgent nav = fallbackAvatar.GetComponent<UnityEngine.AI.NavMeshAgent>();
-                    if (nav != null && nav.isOnNavMesh)
-                    {
-                        nav.speed = 6.5f;
-                        nav.SetDestination(targetPos);
-                    }
-                }
-            }
-            catch (Exception) { }
-        }
-
-        private void RunFastLoop()
-        {
+            // 3. Checkouts: Repair broken checkouts & handle unattended checkouts
             if (autoCheckout)
             {
                 bool hasCashier = false;
@@ -372,98 +444,64 @@ namespace SupermarketTogetherKacker.menu
                     }
                 }
 
-                if (!hasCashier)
+                foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
                 {
-                    ProductCheckoutSpawn[] items = FindObjectsByType<ProductCheckoutSpawn>(FindObjectsSortMode.None);
-                    int scanned = 0;
-                    foreach (ProductCheckoutSpawn p in items)
-                    {
-                        if (p != null)
-                        {
-                            p.CmdAddProductValueToCheckout();
-                            scanned++;
-                        }
-                    }
+                    if (dc == null || !dc.gameObject.name.ToLowerInvariant().Contains("checkout")) continue;
 
-                    foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
+                    if (dc.isBroken)
                     {
-                        if (dc == null) continue;
-                        string n = dc.gameObject.name.ToLowerInvariant();
-                        if (!n.Contains("checkout")) continue;
-
-                        if (dc.isBroken)
+                        currentStatus = "Repare une caisse";
+                        if (WalkToTaskAndReady("fix_" + dc.GetInstanceID(), dc.transform.position, dc.transform.forward, 2.8f))
                         {
-                            if (WalkToAndCheckArrived(dc.transform.position, 3.2f))
-                            {
-                                dc.CmdFixBreakingEvent();
-                                LogDecision("Caisse reparee automatiquement");
-                            }
-                            return;
-                        }
-                        if (dc.checkoutProductValue > 0.01f)
-                        {
-                            if (WalkToAndCheckArrived(dc.transform.position, 3.2f))
-                            {
-                                try
-                                {
-                                    dc.CmdReceivePayment(dc.currentAmountToReturn);
-                                    totalCheckouts++;
-                                    if (scanned > 0) LogDecision("Encaissement auto (" + scanned + " art.)");
-                                }
-                                catch (Exception) { }
-                            }
-                            return;
-                        }
-                    }
-                }
-                else
-                {
-                    // Even with a cashier, still repair broken checkouts
-                    foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
-                    {
-                        if (dc != null && dc.gameObject.name.ToLowerInvariant().Contains("checkout") && dc.isBroken)
-                        {
-                            WalkToAndCheckArrived(dc.transform.position, 3.2f);
                             dc.CmdFixBreakingEvent();
                             LogDecision("Caisse reparee automatiquement");
-                            break;
                         }
+                        return;
+                    }
+
+                    if (!hasCashier && dc.checkoutProductValue > 0.01f)
+                    {
+                        currentStatus = "Encaissement client";
+                        if (WalkToTaskAndReady("pay_" + dc.GetInstanceID(), dc.transform.position, dc.transform.forward, 2.8f))
+                        {
+                            foreach (ProductCheckoutSpawn p in FindObjectsByType<ProductCheckoutSpawn>(FindObjectsSortMode.None))
+                            {
+                                if (p != null) p.CmdAddProductValueToCheckout();
+                            }
+                            try
+                            {
+                                dc.CmdReceivePayment(dc.currentAmountToReturn);
+                                totalCheckouts++;
+                                LogDecision("Encaissement auto");
+                            }
+                            catch (Exception) { }
+                        }
+                        return;
                     }
                 }
             }
 
-            if (autoSecurity)
+            // 4. Restock shelves & clean empty boxes
+            if (autoRestock)
             {
-                StolenProductSpawn[] stolen = FindObjectsByType<StolenProductSpawn>(FindObjectsSortMode.None);
-                if (stolen != null && stolen.Length > 0)
-                {
-                    foreach (StolenProductSpawn s in stolen)
-                    {
-                        if (s != null)
-                        {
-                            if (WalkToAndCheckArrived(s.transform.position, 3.2f))
-                            {
-                                s.CmdRecoverStolenProduct();
-                                totalStolenSaved++;
-                                LogDecision("Securite: article vole recupere");
-                            }
-                            return;
-                        }
-                    }
-                }
+                if (TryRunSingleRestockStep()) return;
+            }
+
+            // 5. Idle patrol in open aisles (only when nothing else to do)
+            if (aiAvatarEnabled && Time.unscaledTime - patrolTimer >= 4.5f)
+            {
+                patrolTimer = Time.unscaledTime;
+                PatrolStore();
             }
         }
 
-        private void RunStockLoop()
+        private bool TryRunSingleRestockStep()
         {
-            if (!autoRestock) return;
-
             GameObject gdm = GameObject.Find("GameDataManager");
             GameData gd = gdm != null ? gdm.GetComponent<GameData>() : null;
             ManagerBlackboard mb = gdm != null ? gdm.GetComponent<ManagerBlackboard>() : null;
-            if (gd == null) return;
+            if (gd == null) return false;
 
-            // Index available non-empty boxes on the ground
             BoxData[] allBoxes = FindObjectsByType<BoxData>(FindObjectsSortMode.None);
             Dictionary<int, List<BoxData>> boxesByProd = new Dictionary<int, List<BoxData>>();
             int cleaned = 0;
@@ -485,10 +523,6 @@ namespace SupermarketTogetherKacker.menu
             }
             if (cleaned > 0) LogDecision("Entretien: " + cleaned + " carton(s) vide(s) nettoye(s)");
 
-            int restockedThisPass = 0;
-            int orderedThisPass = 0;
-            int lowStock = 0;
-
             List<Data_Container> storageContainers = new List<Data_Container>();
             List<Data_Container> storeShelves = new List<Data_Container>();
             foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
@@ -500,113 +534,7 @@ namespace SupermarketTogetherKacker.menu
                 else storeShelves.Add(dc);
             }
 
-            foreach (Data_Container dc in storeShelves)
-            {
-
-                for (int slot = 0; slot + 1 < dc.productInfoArray.Length; slot += 2)
-                {
-                    int prodId = dc.productInfoArray[slot];
-                    int currentQty = dc.productInfoArray[slot + 1];
-
-                    // Smart auto-assign: if slot is empty, fill it from an available ground box!
-                    if (prodId < 0)
-                    {
-                        foreach (var kv in boxesByProd)
-                        {
-                            foreach (BoxData box in kv.Value)
-                            {
-                                if (box != null && box.numberOfProducts > 0)
-                                {
-                                    if (!WalkToAndCheckArrived(dc.transform.position, 3.5f)) return;
-                                    int take = Mathf.Min(12, box.numberOfProducts);
-                                    box.numberOfProducts -= take;
-                                    if (box.numberOfProducts <= 0) Mods.DeleteObject(box.gameObject);
-                                    UpdateShelfSlot(dc, slot / 2, kv.Key, take);
-                                    totalRestocked += take;
-                                    restockedThisPass++;
-                                    LogDecision("Rayon vide assigne a ID " + kv.Key + " (+" + take + ")");
-                                    break;
-                                }
-                            }
-                            if (dc.productInfoArray[slot] >= 0) break;
-                        }
-                        continue;
-                    }
-
-                    int targetQty = 12;
-                    if (currentQty <= 2) lowStock++;
-                    if (currentQty >= targetQty) continue;
-                    int needed = targetQty - currentQty;
-
-                    if (!legitMode)
-                    {
-                        UpdateShelfSlot(dc, slot / 2, prodId, targetQty);
-                        totalRestocked += needed;
-                        restockedThisPass++;
-                        continue;
-                    }
-
-                    // Legit mode: 1) pull from ground boxes, 2) pull from storage shelves, 3) optional buy
-                    int added = 0;
-                    if (boxesByProd.ContainsKey(prodId))
-                    {
-                        foreach (BoxData box in boxesByProd[prodId])
-                        {
-                            if (box == null || box.numberOfProducts <= 0 || needed <= 0) continue;
-                            int take = Mathf.Min(needed, box.numberOfProducts);
-                            box.numberOfProducts -= take;
-                            added += take;
-                            needed -= take;
-                            if (box.numberOfProducts <= 0) Mods.DeleteObject(box.gameObject);
-                        }
-                    }
-
-                    if (needed > 0 && storageContainers.Count > 0)
-                    {
-                        foreach (Data_Container st in storageContainers)
-                        {
-                            if (needed <= 0) break;
-                            for (int stSlot = 0; stSlot + 1 < st.productInfoArray.Length && needed > 0; stSlot += 2)
-                            {
-                                if (st.productInfoArray[stSlot] == prodId && st.productInfoArray[stSlot + 1] > 0)
-                                {
-                                    int take = Mathf.Min(needed, st.productInfoArray[stSlot + 1]);
-                                    int rem = st.productInfoArray[stSlot + 1] - take;
-                                    UpdateStorageSlot(st, stSlot / 2, prodId, rem);
-                                    added += take;
-                                    needed -= take;
-                                }
-                            }
-                        }
-                    }
-
-                    if (added > 0)
-                    {
-                        if (!WalkToAndCheckArrived(dc.transform.position, 3.5f)) return;
-                        UpdateShelfSlot(dc, slot / 2, prodId, currentQty + added);
-                        totalRestocked += added;
-                        restockedThisPass++;
-                    }
-                    else if (autoOrderBoxes && mb != null && currentQty <= 2 && orderedThisPass < 3 && Time.unscaledTime - lastOrderTime >= 4f)
-                    {
-                        float boxCost = GetBoxPrice(mb, prodId);
-                        if (boxCost > 0f && boxCost < 1000f && gd.gameFunds >= boxCost + reserveCash)
-                        {
-                            if (orderedThisPass == 0) lastOrderTime = Time.unscaledTime;
-                            WalkToAndCheckArrived(dc.transform.position, 3.5f);
-                            gd.CmdAlterFundsWithoutExperience(-boxCost);
-                            totalSpent += boxCost;
-                            UpdateShelfSlot(dc, slot / 2, prodId, currentQty + 12);
-                            totalRestocked += 12;
-                            totalBoxesOrdered++;
-                            orderedThisPass++;
-                            LogDecision("Commande legit ID " + prodId + " (-" + boxCost.ToString("0.00") + "$)");
-                        }
-                    }
-                }
-            }
-
-            liveLowStockCount = lowStock;
+            int lowStock = 0;
             int custs = 0;
             foreach (NPC_Info npc in FindObjectsByType<NPC_Info>(FindObjectsSortMode.None))
             {
@@ -614,15 +542,215 @@ namespace SupermarketTogetherKacker.menu
             }
             liveCustomersCount = custs;
 
-            if (restockedThisPass > 0)
+            Data_Container bestShelf = null;
+            int bestSlot = -1;
+            int bestProdId = -1;
+            int bestQty = 999;
+            int bestMode = 0; // 1=ground box, 2=storage, 3=order, 4=turbo, 5=assign empty
+
+            foreach (Data_Container dc in storeShelves)
             {
-                currentStatus = "Restock (" + restockedThisPass + " rayons)";
-                LogDecision("Rayons reapprovisionnes: " + restockedThisPass);
+                for (int slot = 0; slot + 1 < dc.productInfoArray.Length; slot += 2)
+                {
+                    int prodId = dc.productInfoArray[slot];
+                    int currentQty = dc.productInfoArray[slot + 1];
+
+                    if (prodId < 0)
+                    {
+                        if (bestMode == 0 && boxesByProd.Count > 0)
+                        {
+                            foreach (var kv in boxesByProd)
+                            {
+                                if (kv.Value.Count > 0 && kv.Value[0] != null && kv.Value[0].numberOfProducts > 0)
+                                {
+                                    bestShelf = dc; bestSlot = slot; bestProdId = kv.Key; bestQty = 0; bestMode = 5;
+                                    break;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+
+                    if (currentQty <= 2) lowStock++;
+                    if (currentQty >= 12) continue;
+
+                    if (boxesByProd.ContainsKey(prodId) && boxesByProd[prodId].Count > 0)
+                    {
+                        if (currentQty < bestQty || bestMode == 0 || bestMode == 5)
+                        {
+                            bestShelf = dc; bestSlot = slot; bestProdId = prodId; bestQty = currentQty; bestMode = 1;
+                        }
+                        continue;
+                    }
+
+                    if (bestMode != 1 && storageContainers.Count > 0)
+                    {
+                        bool inStorage = false;
+                        foreach (Data_Container st in storageContainers)
+                        {
+                            for (int stSlot = 0; stSlot + 1 < st.productInfoArray.Length; stSlot += 2)
+                            {
+                                if (st.productInfoArray[stSlot] == prodId && st.productInfoArray[stSlot + 1] > 0)
+                                {
+                                    inStorage = true;
+                                    break;
+                                }
+                            }
+                            if (inStorage) break;
+                        }
+                        if (inStorage && (currentQty < bestQty || bestMode == 0 || bestMode == 5))
+                        {
+                            bestShelf = dc; bestSlot = slot; bestProdId = prodId; bestQty = currentQty; bestMode = 2;
+                            continue;
+                        }
+                    }
+
+                    if (!legitMode && bestMode == 0)
+                    {
+                        bestShelf = dc; bestSlot = slot; bestProdId = prodId; bestQty = currentQty; bestMode = 4;
+                    }
+                    else if (legitMode && autoOrderBoxes && mb != null && currentQty <= 4 && Time.unscaledTime - lastOrderTime >= 3.0f && (bestMode == 0 || bestMode == 5))
+                    {
+                        float boxCost = GetBoxPrice(mb, prodId);
+                        if (boxCost > 0f && boxCost < 1000f && gd.gameFunds >= boxCost + reserveCash)
+                        {
+                            bestShelf = dc; bestSlot = slot; bestProdId = prodId; bestQty = currentQty; bestMode = 3;
+                        }
+                    }
+                }
             }
-            else
+
+            liveLowStockCount = lowStock;
+
+            if (bestShelf == null || bestMode == 0)
             {
                 currentStatus = "Surveillance active (" + (legitMode ? "Legit" : "Turbo") + ")";
+                return false;
             }
+
+            currentStatus = bestMode == 3 ? "Commande & Restock" : "Restock rayon";
+            string taskKey = "restock_" + bestShelf.GetInstanceID() + "_" + bestSlot;
+            if (!WalkToTaskAndReady(taskKey, bestShelf.transform.position, bestShelf.transform.forward, 2.8f))
+                return true; // Still walking to this shelf
+
+            int needed = 12 - bestQty;
+            if (bestMode == 4) // Turbo
+            {
+                UpdateShelfSlot(bestShelf, bestSlot / 2, bestProdId, 12);
+                totalRestocked += needed;
+                LogDecision("Restock Turbo ID " + bestProdId + " (+" + needed + ")");
+                return true;
+            }
+            if (bestMode == 5 && boxesByProd.ContainsKey(bestProdId)) // Empty slot from ground box
+            {
+                BoxData box = boxesByProd[bestProdId][0];
+                if (box != null && box.numberOfProducts > 0)
+                {
+                    int take = Mathf.Min(12, box.numberOfProducts);
+                    box.numberOfProducts -= take;
+                    if (box.numberOfProducts <= 0) Mods.DeleteObject(box.gameObject);
+                    UpdateShelfSlot(bestShelf, bestSlot / 2, bestProdId, take);
+                    totalRestocked += take;
+                    LogDecision("Rayon vide assigne a ID " + bestProdId + " (+" + take + ")");
+                }
+                return true;
+            }
+            if (bestMode == 1 && boxesByProd.ContainsKey(bestProdId))
+            {
+                int added = 0;
+                foreach (BoxData box in boxesByProd[bestProdId])
+                {
+                    if (box == null || box.numberOfProducts <= 0 || needed <= 0) continue;
+                    int take = Mathf.Min(needed, box.numberOfProducts);
+                    box.numberOfProducts -= take;
+                    added += take;
+                    needed -= take;
+                    if (box.numberOfProducts <= 0) Mods.DeleteObject(box.gameObject);
+                }
+                if (added > 0)
+                {
+                    UpdateShelfSlot(bestShelf, bestSlot / 2, bestProdId, bestQty + added);
+                    totalRestocked += added;
+                    LogDecision("Restock depuis carton ID " + bestProdId + " (+" + added + ")");
+                }
+                return true;
+            }
+            if (bestMode == 2)
+            {
+                int added = 0;
+                foreach (Data_Container st in storageContainers)
+                {
+                    if (needed <= 0) break;
+                    for (int stSlot = 0; stSlot + 1 < st.productInfoArray.Length && needed > 0; stSlot += 2)
+                    {
+                        if (st.productInfoArray[stSlot] == bestProdId && st.productInfoArray[stSlot + 1] > 0)
+                        {
+                            int take = Mathf.Min(needed, st.productInfoArray[stSlot + 1]);
+                            int rem = st.productInfoArray[stSlot + 1] - take;
+                            UpdateStorageSlot(st, stSlot / 2, bestProdId, rem);
+                            added += take;
+                            needed -= take;
+                        }
+                    }
+                }
+                if (added > 0)
+                {
+                    UpdateShelfSlot(bestShelf, bestSlot / 2, bestProdId, bestQty + added);
+                    totalRestocked += added;
+                    LogDecision("Restock depuis reserve ID " + bestProdId + " (+" + added + ")");
+                }
+                return true;
+            }
+            if (bestMode == 3 && mb != null)
+            {
+                float boxCost = GetBoxPrice(mb, bestProdId);
+                if (boxCost > 0f && boxCost < 1000f && gd.gameFunds >= boxCost + reserveCash)
+                {
+                    lastOrderTime = Time.unscaledTime;
+                    gd.CmdAlterFundsWithoutExperience(-boxCost);
+                    totalSpent += boxCost;
+                    UpdateShelfSlot(bestShelf, bestSlot / 2, bestProdId, bestQty + 12);
+                    totalRestocked += 12;
+                    totalBoxesOrdered++;
+                    LogDecision("Commande legit ID " + bestProdId + " (-" + boxCost.ToString("0.00") + "$)");
+                }
+                return true;
+            }
+            return false;
+        }
+
+        private void PatrolStore()
+        {
+            try
+            {
+                GameObject av = GetAvatarObject();
+                if (av == null) return;
+                NavMeshAgent agent = av.GetComponent<NavMeshAgent>();
+                if (agent == null || !agent.isOnNavMesh) return;
+
+                Data_Container[] containers = FindObjectsByType<Data_Container>(FindObjectsSortMode.None);
+                if (containers != null && containers.Length > 0)
+                {
+                    for (int attempt = 0; attempt < Math.Min(6, containers.Length); attempt++)
+                    {
+                        patrolIndex = (patrolIndex + 1) % containers.Length;
+                        Data_Container c = containers[patrolIndex];
+                        if (c == null) continue;
+
+                        Vector3 aislePos = c.transform.position + c.transform.forward * 1.6f;
+                        NavMeshHit hit;
+                        if (NavMesh.SamplePosition(aislePos, out hit, 2.5f, NavMesh.AllAreas) &&
+                            Vector3.Distance(hit.position, c.transform.position) > 0.7f)
+                        {
+                            agent.isStopped = false;
+                            agent.speed = 4.5f;
+                            agent.SetDestination(hit.position);
+                            return;
+                        }
+                    }
+                }
+            }
+            catch (Exception) { }
         }
 
         private void RunEconomyLoop()
@@ -630,11 +758,6 @@ namespace SupermarketTogetherKacker.menu
             GameObject gdm = GameObject.Find("GameDataManager");
             GameData gd = gdm != null ? gdm.GetComponent<GameData>() : null;
             if (gd == null) return;
-
-            if (autoSecurity)
-            {
-                CoolGUI.ClearAllTrash();
-            }
 
             if (autoPricing && gd.gameDay != lastCheckedDay)
             {
@@ -708,7 +831,6 @@ namespace SupermarketTogetherKacker.menu
 
             bool noSpaceLeft = false;
 
-            // 1. Smart shelf builder FIRST (only expand store if there's truly no room left!)
             if (autoBuildShelves && ns != null && pl != null && pl.availableProducts != null)
             {
                 if (!legitMode || gd.gameFunds >= reserveCash + 250f)
@@ -755,23 +877,30 @@ namespace SupermarketTogetherKacker.menu
                             bool built = false;
                             foreach (Data_Container anchor in shelves)
                             {
-                                Vector3[] offsets = new Vector3[] { anchor.transform.right * 2.1f, -anchor.transform.right * 2.1f };
+                                Vector3[] offsets = new Vector3[]
+                                {
+                                    anchor.transform.right * 2.1f,
+                                    -anchor.transform.right * 2.1f,
+                                    anchor.transform.forward * 2.8f,
+                                    -anchor.transform.forward * 2.8f
+                                };
                                 foreach (Vector3 off in offsets)
                                 {
                                     Vector3 cand = anchor.transform.position + off;
                                     if (!Physics.Raycast(cand + Vector3.up * 0.5f, Vector3.down, 2.0f)) continue;
+                                    NavMeshHit navHit;
+                                    if (!NavMesh.SamplePosition(cand, out navHit, 1.0f, NavMesh.AllAreas)) continue;
 
                                     bool tooClose = false;
                                     foreach (Data_Container other in shelves)
                                     {
-                                        if (Vector3.Distance(other.transform.position, cand) < 1.4f) { tooClose = true; break; }
+                                        if (Vector3.Distance(other.transform.position, cand) < 1.5f) { tooClose = true; break; }
                                     }
                                     if (tooClose) continue;
 
-                                    if (Physics.CheckBox(cand + Vector3.up * 1.1f, new Vector3(0.65f, 0.8f, 0.55f), anchor.transform.rotation))
+                                    if (Physics.CheckBox(cand + Vector3.up * 1.1f, new Vector3(0.75f, 0.8f, 0.65f), anchor.transform.rotation))
                                         continue;
 
-                                    if (!WalkToAndCheckArrived(cand, 4.0f)) return;
                                     ns.CmdSpawn(shelfPrefabId, cand, anchor.transform.eulerAngles);
                                     totalShelvesBuilt++;
                                     LogDecision("Construction: Nouveau rayon aligne (pour ID " + missingProd + ")");
@@ -780,7 +909,7 @@ namespace SupermarketTogetherKacker.menu
                                 }
                                 if (built) break;
                             }
-                            if (!built) noSpaceLeft = true;
+                            if (!built && shelves.Count >= 12) noSpaceLeft = true;
                         }
                     }
                 }
@@ -788,14 +917,13 @@ namespace SupermarketTogetherKacker.menu
 
             if (!autoExpand) return;
 
-            // 2. Only buy store expansion when there's NO space left for new shelves (with 30s cooldown!)
-            if (um != null && (noSpaceLeft || !autoBuildShelves) && Time.unscaledTime - lastExpandTime >= 30f)
+            if (um != null && noSpaceLeft && Time.unscaledTime - lastExpandTime >= 30f)
             {
                 if (um.storeSpaceUpgrades != null)
                 {
                     for (int i = 0; i < um.storeSpaceUpgrades.Length; i++)
                     {
-                        if (!um.storeSpaceUpgrades[i] && (!legitMode || gd.gameFunds >= reserveCash + um.spacePrice))
+                        if (!um.storeSpaceUpgrades[i] && (!legitMode || gd.gameFunds >= reserveCash + um.spacePrice + 500f))
                         {
                             lastExpandTime = Time.unscaledTime;
                             um.CmdAddSpace(i);
@@ -806,7 +934,6 @@ namespace SupermarketTogetherKacker.menu
                 }
             }
 
-            // 3. Unlock next product tier only if all current shelves have room or we have high funds
             if (pl != null && pl.unlockedProductTiers != null && Time.unscaledTime - lastExpandTime >= 30f)
             {
                 for (int i = 0; i < pl.unlockedProductTiers.Length; i++)
@@ -821,7 +948,6 @@ namespace SupermarketTogetherKacker.menu
                 }
             }
 
-            // 4. Spend franchise points on next available perk & hire employees
             if (um != null)
             {
                 if (gd.gameFranchisePoints > 0 && um.extraUpgrades != null)
