@@ -3336,6 +3336,7 @@ namespace SupermarketTogetherKacker.menu
                     "chatCommandsEnabled=" + chatCommandsEnabled,
                     "chatAdminOnly=" + chatAdminOnly,
                     "showGUI=" + showGUI,
+                    "fpsBoost=" + FPSBoostCrap.fpsBoost,
                     "currentCategory=" + (int)currentCategory,
                     "winX=" + windowRect.x.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     "winY=" + windowRect.y.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -3374,6 +3375,7 @@ namespace SupermarketTogetherKacker.menu
                         case "chatCommandsEnabled": if (bool.TryParse(v, out bool cce)) chatCommandsEnabled = cce; break;
                         case "chatAdminOnly": if (bool.TryParse(v, out bool cao)) chatAdminOnly = cao; break;
                         case "showGUI": if (bool.TryParse(v, out bool sg)) showGUI = sg; break;
+                        case "fpsBoost": if (bool.TryParse(v, out bool fb)) FPSBoostCrap.fpsBoost = fb; break;
                         case "currentCategory": if (int.TryParse(v, out int cc) && Enum.IsDefined(typeof(ModCategory), cc)) currentCategory = (ModCategory)cc; break;
                         case "winX": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float wx)) windowRect.x = wx; break;
                         case "winY": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float wy)) windowRect.y = wy; break;
@@ -3392,7 +3394,16 @@ namespace SupermarketTogetherKacker.menu
                 GameData gd = gdm != null ? gdm.GetComponent<GameData>() : null;
                 if (!freezeTime && gd != null && gd.timeFactor <= 0f) gd.timeFactor = 1f;
                 ScalableBufferManager.ResizeBuffers(1f, 1f);
-                QualitySettings.globalTextureMipmapLimit = 0;
+                if (FPSBoostCrap.fpsBoost)
+                {
+                    FPSBoostCrap.fpsBoost = false;
+                    FPSBoostCrap.FPSBoost();
+                    FPSBoostCrap.fpsBoost = true;
+                }
+                else
+                {
+                    QualitySettings.globalTextureMipmapLimit = 0;
+                }
                 if (!flyMode && FirstPersonController.Instance != null && FirstPersonController.Instance.Gravity == 0f)
                     FirstPersonController.Instance.Gravity = -15f;
                 TrimChatMessages(10);
