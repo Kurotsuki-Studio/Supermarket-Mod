@@ -13,10 +13,10 @@ namespace SupermarketTogetherKacker.menu
         public static float reserveCash = 200f;
         public static bool autoCheckout = true;
         public static bool autoRestock = true;
-        public static bool autoOrderBoxes = true;
+        public static bool autoOrderBoxes = false;
         public static bool autoSecurity = true;
         public static bool autoPricing = true;
-        public static bool autoBills = true;
+        public static bool autoBills = false;
         public static bool autoSchedule = false;
         public static bool autoExpand = false;
         public static bool autoBuildShelves = false;
@@ -36,6 +36,7 @@ namespace SupermarketTogetherKacker.menu
         private float stockTickTimer = 0f;
         private float economyTickTimer = 0f;
         private float growthTickTimer = 0f;
+        private float lastOrderTime = -999f;
         private int lastCheckedDay = -1;
         private NPC_Info avatarNpc = null;
         private bool avatarConfigured = false;
@@ -341,11 +342,12 @@ namespace SupermarketTogetherKacker.menu
                         totalRestocked += added;
                         restockedThisPass++;
                     }
-                    else if (autoOrderBoxes && mb != null && currentQty <= 2 && orderedThisPass < 3)
+                    else if (autoOrderBoxes && mb != null && currentQty <= 2 && orderedThisPass == 0 && Time.unscaledTime - lastOrderTime >= 10f)
                     {
                         float boxCost = GetBoxPrice(mb, prodId);
-                        if (boxCost > 0f && gd.gameFunds >= boxCost + reserveCash)
+                        if (boxCost > 0f && boxCost < 500f && gd.gameFunds >= boxCost + reserveCash + 300f)
                         {
+                            lastOrderTime = Time.unscaledTime;
                             MoveAvatarTo(dc.transform.position);
                             gd.CmdAlterFundsWithoutExperience(-boxCost);
                             totalSpent += boxCost;
