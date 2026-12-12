@@ -28,6 +28,7 @@ namespace SupermarketTogetherKacker
             
             menuObject.gameObject.AddComponent<Mods>();
             menuObject.gameObject.AddComponent<CoolGUI>();
+            menuObject.gameObject.AddComponent<AIManager>();
             menuObject.gameObject.AddComponent<Notify>();
             
             HarmonyPatches.ApplyHarmonyPatches();

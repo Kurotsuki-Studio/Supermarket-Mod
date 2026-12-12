@@ -128,6 +128,7 @@ namespace SupermarketTogetherKacker.menu
         {
             Home,
             Boosts,
+            AIManager,
             Market,
             Player,
             Stats,
@@ -144,6 +145,7 @@ namespace SupermarketTogetherKacker.menu
         {
             { ModCategory.Home, "Home" },
             { ModCategory.Boosts, "Boosts / QoL" },
+            { ModCategory.AIManager, "AI Manager" },
             { ModCategory.Market, "Market" },
             { ModCategory.Player, "Player" },
             { ModCategory.Stats, "Stats" },
@@ -315,6 +317,9 @@ namespace SupermarketTogetherKacker.menu
                 case ModCategory.Boosts:
                     DisplayBoostsMods();
                     break;
+                case ModCategory.AIManager:
+                    DisplayAIManagerPage();
+                    break;
                 case ModCategory.Market:
                     DisplayMarketMods();
                     break;
@@ -345,6 +350,59 @@ namespace SupermarketTogetherKacker.menu
                 case ModCategory.Debug:
                     DisplayDebugMods();
                     break;
+            }
+        }
+
+        void DisplayAIManagerPage()
+        {
+            GUILayout.Label("<b><color=#00FFFF>=== AI Manager (Bot Autonome Sans Utiliser Ton Joueur) ===</color></b>");
+            GUILayout.Label("Statut : <b>" + (menu.AIManager.aiEnabled ? "<color=green>" + menu.AIManager.currentStatus + "</color>" : "<color=red>En veille</color>") + "</b>   |   Raccourci : <b>[F4]</b>");
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(menu.AIManager.aiEnabled ? "<color=green>ON</color>: Activer Bot IA [F4]" : "<color=red>OFF</color>: Activer Bot IA [F4]", GUILayout.Height(28)))
+            {
+                menu.AIManager.ToggleAI();
+            }
+            if (GUILayout.Button(menu.AIManager.legitMode ? "<color=#90EE90>Mode: LEGIT (Budget réel)</color>" : "<color=#FF6B6B>Mode: TURBO (Gratuit)</color>", GUILayout.Height(28)))
+            {
+                menu.AIManager.legitMode = !menu.AIManager.legitMode;
+                menu.AIManager.LogDecision("Passage en mode " + (menu.AIManager.legitMode ? "Legit" : "Turbo"));
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Réserve sécurité cash : <b>" + menu.AIManager.reserveCash.ToString("0") + "$</b>", GUILayout.Width(210));
+            menu.AIManager.reserveCash = Mathf.Round(GUILayout.HorizontalSlider(menu.AIManager.reserveCash, 0f, 2000f) / 50f) * 50f;
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(6);
+            GUILayout.Label("<b><color=#00FFFF>=== Modules gérés par l'IA ===</color></b>");
+            GUILayout.BeginHorizontal();
+            menu.AIManager.autoCheckout = GUILayout.Toggle(menu.AIManager.autoCheckout, "Caisses & Réparations Auto");
+            menu.AIManager.autoRestock = GUILayout.Toggle(menu.AIManager.autoRestock, "Restock Rayons Auto");
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            menu.AIManager.autoOrderBoxes = GUILayout.Toggle(menu.AIManager.autoOrderBoxes, "Achat Cartons Auto (Legit)");
+            menu.AIManager.autoSecurity = GUILayout.Toggle(menu.AIManager.autoSecurity, "Anti-Voleurs & Déchets");
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            menu.AIManager.autoPricing = GUILayout.Toggle(menu.AIManager.autoPricing, "Prix Optimaux (1.85x)");
+            menu.AIManager.autoBills = GUILayout.Toggle(menu.AIManager.autoBills, "Paiement Factures Auto");
+            menu.AIManager.autoSchedule = GUILayout.Toggle(menu.AIManager.autoSchedule, "Ouverture/Fermeture Auto");
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(6);
+            GUILayout.Label("<b><color=#FFD700>Statistiques : </color></b>"
+                + "Encaissements: " + menu.AIManager.totalCheckouts
+                + " | Restock: " + menu.AIManager.totalRestocked
+                + " | Achats: " + menu.AIManager.totalBoxesOrdered + " (" + menu.AIManager.totalSpent.ToString("0") + "$)"
+                + " | Volés sauvés: " + menu.AIManager.totalStolenSaved);
+
+            GUILayout.Space(4);
+            GUILayout.Label("<b><color=#00FFFF>=== Journal des décisions IA ===</color></b>");
+            for (int i = menu.AIManager.decisionLog.Count - 1; i >= 0; i--)
+            {
+                GUILayout.Label("<size=11>" + menu.AIManager.decisionLog[i] + "</size>");
             }
         }
 

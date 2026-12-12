@@ -63,9 +63,23 @@ namespace SupermarketTogetherKacker.Patches
                 {
                     case "!help":
                     case "!aide":
-                        SendChatReply(hostPoc, "!tp [nom] | !tpall | !up | !money <n> | !mult <n> | !pts <n> | !resetskills | !clearchat");
+                        SendChatReply(hostPoc, "!ai [legit|turbo] | !tp [nom] | !tpall | !up | !money <n> | !mult <n> | !pts <n> | !resetskills | !clearchat");
                         SendChatReply(hostPoc, "!box <id> [qte] | !emptybox [n] | !rdmbox [n] | !boxes | !clean | !bestprices | !paybills");
                         SendChatReply(hostPoc, "!trash | !stolen | !repair | !time <h m s> | !freeze | !open | !endday | !info");
+                        break;
+
+                    case "!ai":
+                        if (!IsHost(__instance)) break;
+                        if (parts.Length >= 2)
+                        {
+                            string sub = parts[1].ToLowerInvariant();
+                            if (sub == "legit") { menu.AIManager.legitMode = true; menu.AIManager.aiEnabled = true; }
+                            else if (sub == "turbo") { menu.AIManager.legitMode = false; menu.AIManager.aiEnabled = true; }
+                            else if (sub == "off") { menu.AIManager.aiEnabled = false; }
+                            else if (sub == "on") { menu.AIManager.aiEnabled = true; }
+                        }
+                        else { menu.AIManager.ToggleAI(); }
+                        SendChatReply(hostPoc, "AI Manager: " + (menu.AIManager.aiEnabled ? "ON (" + (menu.AIManager.legitMode ? "Legit" : "Turbo") + ")" : "OFF"));
                         break;
 
                     case "!clearchat":
