@@ -39,7 +39,10 @@ namespace SupermarketTogetherKacker.menu
         private float lastOrderTime = -999f;
         private int lastCheckedDay = -1;
         private NPC_Info avatarNpc = null;
+        private GameObject fallbackAvatar = null;
         private bool avatarConfigured = false;
+        private bool hireAttempted = false;
+        private float hireAttemptTime = -999f;
         private float avatarScanTimer = 0f;
 
         private static readonly MethodInfo updateArrayMethod = typeof(Data_Container).GetMethod(
@@ -109,11 +112,20 @@ namespace SupermarketTogetherKacker.menu
                 catch (Exception) { }
             }
 
-            if (!aiEnabled || !NetworkServer.active) return;
+            if (!aiEnabled)
+            {
+                if (fallbackAvatar != null) { Destroy(fallbackAvatar); fallbackAvatar = null; }
+                return;
+            }
+            if (!NetworkServer.active) return;
 
             try
             {
                 float now = Time.unscaledTime;
+                if (aiAvatarEnabled && avatarNpc == null && now - avatarScanTimer >= 1.5f)
+                {
+                    EnsureAvatar();
+                }
                 if (now - fastTickTimer >= 0.6f)
                 {
                     fastTickTimer = now;
@@ -138,6 +150,58 @@ namespace SupermarketTogetherKacker.menu
             catch (Exception) { }
         }
 
+        private void EnsureAvatar()
+        {
+            if (!aiAvatarEnabled) return;
+            try
+            {
+                NPC_Info[] all = FindObjectsByType<NPC_Info>(FindObjectsSortMode.None);
+                foreach (NPC_Info n in all)
+                {
+                    if (n != null && n.isEmployee && n.NetworkNPCName == tools.CustomAIAvatar.AIName)
+                    {
+                        avatarNpc = n;
+                        avatarConfigured = true;
+                        if (fallbackAvatar != null) { Destroy(fallbackAvatar); fallbackAvatar = null; }
+                        tools.CustomAIAvatar.ApplyIfNeeded(avatarNpc.gameObject);
+                        return;
+                    }
+                }
+
+                if (!hireAttempted)
+                {
+                    hireAttempted = true;
+                    hireAttemptTime = Time.unscaledTime;
+                    GameObject gdm = GameObject.Find("GameDataManager");
+                    NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
+                    UpgradesManager um = gdm != null ? gdm.GetComponent<UpgradesManager>() : null;
+                    if (nm != null && um != null)
+                    {
+                        if (nm.numberOfHiredEmployees >= um.maxEmployees) um.maxEmployees = nm.numberOfHiredEmployees + 1;
+                        int idx = nm.numberOfHiredEmployees;
+                        nm.CmdHireEmployeeData(idx, tools.CustomAIAvatar.AIName);
+                        LogDecision("Embauche " + tools.CustomAIAvatar.AIName + " (#" + (idx + 1) + ")");
+                    }
+                    return;
+                }
+
+                if (Time.unscaledTime - hireAttemptTime > 2.0f && fallbackAvatar == null)
+                {
+                    GameObject lp = GameObject.Find("LocalGamePlayer");
+                    Vector3 spawnPos = lp != null ? lp.transform.position + lp.transform.forward * 2.0f : Vector3.zero;
+                    fallbackAvatar = new GameObject("Kurotsuki_AI_Standalone");
+                    fallbackAvatar.transform.position = spawnPos;
+                    UnityEngine.AI.NavMeshAgent nav = fallbackAvatar.AddComponent<UnityEngine.AI.NavMeshAgent>();
+                    nav.speed = 6.5f;
+                    nav.radius = 0.35f;
+                    nav.height = 1.65f;
+                    tools.CustomAIAvatar.ApplyIfNeeded(fallbackAvatar);
+                    LogDecision("Avatar " + tools.CustomAIAvatar.AIName + " apparu devant toi");
+                }
+            }
+            catch (Exception) { }
+        }
+
         private void MoveAvatarTo(Vector3 targetPos)
         {
             if (!aiAvatarEnabled) return;
@@ -145,59 +209,26 @@ namespace SupermarketTogetherKacker.menu
             {
                 if (avatarNpc == null || !avatarNpc.isEmployee)
                 {
-                    avatarConfigured = false;
-                    NPC_Info[] all = FindObjectsByType<NPC_Info>(FindObjectsSortMode.None);
-                    foreach (NPC_Info n in all)
-                    {
-                        if (n != null && n.isEmployee && n.NetworkNPCName == tools.CustomAIAvatar.AIName)
-                        {
-                            avatarNpc = n;
-                            avatarConfigured = true;
-                            break;
-                        }
-                    }
-                    if (avatarNpc == null)
-                    {
-                        GameObject gdm = GameObject.Find("GameDataManager");
-                        NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
-                        UpgradesManager um = gdm != null ? gdm.GetComponent<UpgradesManager>() : null;
-                        if (nm != null && um != null)
-                        {
-                            if (nm.numberOfHiredEmployees >= um.maxEmployees) um.maxEmployees = nm.numberOfHiredEmployees + 1;
-                            int idx = nm.numberOfHiredEmployees;
-                            nm.CmdHireEmployeeData(idx, tools.CustomAIAvatar.AIName);
-                            LogDecision("Avatar " + tools.CustomAIAvatar.AIName + " embauche (#" + (idx + 1) + ")");
-                            return;
-                        }
-                        return;
-                    }
+                    EnsureAvatar();
                 }
 
-                if (!avatarConfigured && avatarNpc != null)
+                if (avatarNpc != null)
                 {
-                    avatarConfigured = true;
-                    GameObject gdm = GameObject.Find("GameDataManager");
-                    NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
-                    if (nm != null && nm.employeesArray != null)
+                    UnityEngine.AI.NavMeshAgent agent = avatarNpc.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                    if (agent != null && agent.isOnNavMesh)
                     {
-                        for (int i = 0; i < nm.employeesArray.Length; i++)
-                        {
-                            if (nm.employeesArray[i] == avatarNpc.gameObject)
-                            {
-                                nm.CmdChangeEmployeeName(i, tools.CustomAIAvatar.AIName);
-                                nm.CmdChangeEmployeeHat(i, 1);
-                                break;
-                            }
-                        }
+                        agent.speed = 6.5f;
+                        agent.SetDestination(targetPos);
                     }
-                    tools.CustomAIAvatar.ApplyIfNeeded(avatarNpc.gameObject);
                 }
-
-                UnityEngine.AI.NavMeshAgent agent = avatarNpc.GetComponent<UnityEngine.AI.NavMeshAgent>();
-                if (agent != null && agent.isOnNavMesh)
+                else if (fallbackAvatar != null)
                 {
-                    agent.speed = 6.5f;
-                    agent.SetDestination(targetPos);
+                    UnityEngine.AI.NavMeshAgent nav = fallbackAvatar.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                    if (nav != null && nav.isOnNavMesh)
+                    {
+                        nav.speed = 6.5f;
+                        nav.SetDestination(targetPos);
+                    }
                 }
             }
             catch (Exception) { }
