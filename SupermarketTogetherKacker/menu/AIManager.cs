@@ -39,6 +39,7 @@ namespace SupermarketTogetherKacker.menu
         private int lastCheckedDay = -1;
         private NPC_Info avatarNpc = null;
         private bool avatarConfigured = false;
+        private float avatarScanTimer = 0f;
 
         private static readonly MethodInfo updateArrayMethod = typeof(Data_Container).GetMethod(
             "CmdUpdateArrayValues", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
@@ -85,6 +86,23 @@ namespace SupermarketTogetherKacker.menu
                 ToggleAI();
             }
 
+            // Apply custom 3D avatar on ALL mod clients (host & friends with mod)
+            if (Time.unscaledTime - avatarScanTimer >= 2.0f)
+            {
+                avatarScanTimer = Time.unscaledTime;
+                try
+                {
+                    foreach (NPC_Info npc in FindObjectsByType<NPC_Info>(FindObjectsSortMode.None))
+                    {
+                        if (npc != null && npc.isEmployee && npc.NetworkNPCName == tools.CustomAIAvatar.AIName)
+                        {
+                            tools.CustomAIAvatar.ApplyIfNeeded(npc.gameObject);
+                        }
+                    }
+                }
+                catch (Exception) { }
+            }
+
             if (!aiEnabled || !NetworkServer.active) return;
 
             try
@@ -125,7 +143,7 @@ namespace SupermarketTogetherKacker.menu
                     NPC_Info[] all = FindObjectsByType<NPC_Info>(FindObjectsSortMode.None);
                     foreach (NPC_Info n in all)
                     {
-                        if (n != null && n.isEmployee && n.NetworkNPCName == "[IA] Manager")
+                        if (n != null && n.isEmployee && n.NetworkNPCName == tools.CustomAIAvatar.AIName)
                         {
                             avatarNpc = n;
                             avatarConfigured = true;
@@ -146,8 +164,8 @@ namespace SupermarketTogetherKacker.menu
                         UpgradesManager um = gdm != null ? gdm.GetComponent<UpgradesManager>() : null;
                         if (nm != null && um != null && nm.numberOfHiredEmployees == 0 && um.maxEmployees > 0)
                         {
-                            nm.CmdHireEmployeeData(0, "[IA] Manager");
-                            LogDecision("Avatar [IA] Manager embauche dans le magasin");
+                            nm.CmdHireEmployeeData(0, tools.CustomAIAvatar.AIName);
+                            LogDecision("Avatar " + tools.CustomAIAvatar.AIName + " embauche dans le magasin");
                         }
                         return;
                     }
@@ -164,12 +182,13 @@ namespace SupermarketTogetherKacker.menu
                         {
                             if (nm.employeesArray[i] == avatarNpc.gameObject)
                             {
-                                nm.CmdChangeEmployeeName(i, "[IA] Manager");
+                                nm.CmdChangeEmployeeName(i, tools.CustomAIAvatar.AIName);
                                 nm.CmdChangeEmployeeHat(i, 1);
                                 break;
                             }
                         }
                     }
+                    tools.CustomAIAvatar.ApplyIfNeeded(avatarNpc.gameObject);
                 }
 
                 UnityEngine.AI.NavMeshAgent agent = avatarNpc.GetComponent<UnityEngine.AI.NavMeshAgent>();
