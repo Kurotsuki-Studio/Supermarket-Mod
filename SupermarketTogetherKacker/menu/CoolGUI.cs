@@ -107,6 +107,7 @@ namespace SupermarketTogetherKacker.menu
         private int lastChatLen = -1;
         private float lastChatCheck = 0f;
         private float lastEmpSpeedTick = 0f;
+        private float lastSaveTick = 0f;
         private bool wasCustomPlayerSpeed = false;
         private bool wasCustomPlayerJump = false;
         private bool wasCustomEmployeeSpeed = false;
@@ -3239,16 +3240,90 @@ namespace SupermarketTogetherKacker.menu
             }
         }
 
+        private static string SettingsPath
+        {
+            get { return System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "DiaModSettings.ini"); }
+        }
+
+        public void SaveSettings()
+        {
+            try
+            {
+                string[] lines = new string[]
+                {
+                    "moneyMultiplier=" + moneyMultiplier.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "employeeSpeedMult=" + employeeSpeedMult.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "customEmployeeSpeed=" + customEmployeeSpeed,
+                    "playerSpeedMult=" + playerSpeedMult.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "customPlayerSpeed=" + customPlayerSpeed,
+                    "playerJumpMult=" + playerJumpMult.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "customPlayerJump=" + customPlayerJump,
+                    "flyMode=" + flyMode,
+                    "flySpeed=" + flySpeed.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "freezeTime=" + freezeTime,
+                    "autoAntiThief=" + autoAntiThief,
+                    "autoRepairCheckouts=" + autoRepairCheckouts,
+                    "chatCommandsEnabled=" + chatCommandsEnabled,
+                    "chatAdminOnly=" + chatAdminOnly,
+                    "showGUI=" + showGUI,
+                    "currentCategory=" + (int)currentCategory,
+                    "winX=" + windowRect.x.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "winY=" + windowRect.y.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                };
+                System.IO.File.WriteAllLines(SettingsPath, lines);
+            }
+            catch (Exception) { }
+        }
+
+        public void LoadSettings()
+        {
+            try
+            {
+                if (!System.IO.File.Exists(SettingsPath)) return;
+                foreach (string line in System.IO.File.ReadAllLines(SettingsPath))
+                {
+                    int idx = line.IndexOf('=');
+                    if (idx <= 0) continue;
+                    string k = line.Substring(0, idx).Trim();
+                    string v = line.Substring(idx + 1).Trim();
+                    var ci = System.Globalization.CultureInfo.InvariantCulture;
+                    switch (k)
+                    {
+                        case "moneyMultiplier": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float mm)) moneyMultiplier = mm; break;
+                        case "employeeSpeedMult": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float es)) employeeSpeedMult = es; break;
+                        case "customEmployeeSpeed": if (bool.TryParse(v, out bool ces)) customEmployeeSpeed = ces; break;
+                        case "playerSpeedMult": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float ps)) playerSpeedMult = ps; break;
+                        case "customPlayerSpeed": if (bool.TryParse(v, out bool cps)) customPlayerSpeed = cps; break;
+                        case "playerJumpMult": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float pj)) playerJumpMult = pj; break;
+                        case "customPlayerJump": if (bool.TryParse(v, out bool cpj)) customPlayerJump = cpj; break;
+                        case "flyMode": if (bool.TryParse(v, out bool fm)) flyMode = fm; break;
+                        case "flySpeed": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float fs)) flySpeed = fs; break;
+                        case "freezeTime": if (bool.TryParse(v, out bool ft)) freezeTime = ft; break;
+                        case "autoAntiThief": if (bool.TryParse(v, out bool aat)) autoAntiThief = aat; break;
+                        case "autoRepairCheckouts": if (bool.TryParse(v, out bool arc)) autoRepairCheckouts = arc; break;
+                        case "chatCommandsEnabled": if (bool.TryParse(v, out bool cce)) chatCommandsEnabled = cce; break;
+                        case "chatAdminOnly": if (bool.TryParse(v, out bool cao)) chatAdminOnly = cao; break;
+                        case "showGUI": if (bool.TryParse(v, out bool sg)) showGUI = sg; break;
+                        case "currentCategory": if (int.TryParse(v, out int cc) && Enum.IsDefined(typeof(ModCategory), cc)) currentCategory = (ModCategory)cc; break;
+                        case "winX": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float wx)) windowRect.x = wx; break;
+                        case "winY": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float wy)) windowRect.y = wy; break;
+                    }
+                }
+            }
+            catch (Exception) { }
+        }
+
         void Start()
         {
+            LoadSettings();
             try
             {
                 GameObject gdm = GameObject.Find("GameDataManager");
                 GameData gd = gdm != null ? gdm.GetComponent<GameData>() : null;
-                if (gd != null && gd.timeFactor <= 0f) gd.timeFactor = 1f;
+                if (!freezeTime && gd != null && gd.timeFactor <= 0f) gd.timeFactor = 1f;
                 ScalableBufferManager.ResizeBuffers(1f, 1f);
                 QualitySettings.globalTextureMipmapLimit = 0;
-                if (FirstPersonController.Instance != null && FirstPersonController.Instance.Gravity == 0f)
+                if (!flyMode && FirstPersonController.Instance != null && FirstPersonController.Instance.Gravity == 0f)
                     FirstPersonController.Instance.Gravity = -15f;
                 TrimChatMessages(10);
             }
@@ -3257,6 +3332,7 @@ namespace SupermarketTogetherKacker.menu
 
         private void OnDestroy()
         {
+            SaveSettings();
             try
             {
                 GameObject gdm = GameObject.Find("GameDataManager");
@@ -3361,6 +3437,11 @@ namespace SupermarketTogetherKacker.menu
                 {
                     lastChatCheck = Time.unscaledTime;
                     TrimChatMessages(10);
+                }
+                if (Time.unscaledTime - lastSaveTick > 3.0f)
+                {
+                    lastSaveTick = Time.unscaledTime;
+                    SaveSettings();
                 }
             }
             catch (Exception) { }
