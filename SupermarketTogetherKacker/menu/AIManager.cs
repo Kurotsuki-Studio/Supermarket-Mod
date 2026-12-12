@@ -96,11 +96,13 @@ namespace SupermarketTogetherKacker.menu
                     foreach (NPC_Info npc in FindObjectsByType<NPC_Info>(FindObjectsSortMode.None))
                     {
                         if (npc == null || !npc.isEmployee) continue;
-                        if (npc.transform.Find("KurotsukiCustomAvatar") != null ||
-                            npc.NetworkNPCName == tools.CustomAIAvatar.AIName ||
-                            (avatarNpc != null && npc == avatarNpc))
+                        if (npc.NetworkNPCName == tools.CustomAIAvatar.AIName)
                         {
                             tools.CustomAIAvatar.ApplyIfNeeded(npc.gameObject);
+                        }
+                        else
+                        {
+                            tools.CustomAIAvatar.RemoveIfPresent(npc.gameObject);
                         }
                     }
                 }
@@ -159,18 +161,15 @@ namespace SupermarketTogetherKacker.menu
                         GameObject gdm = GameObject.Find("GameDataManager");
                         NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
                         UpgradesManager um = gdm != null ? gdm.GetComponent<UpgradesManager>() : null;
-                        if (nm != null && um != null && nm.numberOfHiredEmployees < um.maxEmployees)
+                        if (nm != null && um != null)
                         {
+                            if (nm.numberOfHiredEmployees >= um.maxEmployees) um.maxEmployees = nm.numberOfHiredEmployees + 1;
                             int idx = nm.numberOfHiredEmployees;
                             nm.CmdHireEmployeeData(idx, tools.CustomAIAvatar.AIName);
-                            LogDecision("Avatar " + tools.CustomAIAvatar.AIName + " embauche dans le magasin");
+                            LogDecision("Avatar " + tools.CustomAIAvatar.AIName + " embauche (#" + (idx + 1) + ")");
                             return;
                         }
-                        foreach (NPC_Info n in all)
-                        {
-                            if (n != null && n.isEmployee) { avatarNpc = n; break; }
-                        }
-                        if (avatarNpc == null) return;
+                        return;
                     }
                 }
 

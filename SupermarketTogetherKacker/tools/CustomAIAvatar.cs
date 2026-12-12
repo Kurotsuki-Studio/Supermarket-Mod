@@ -138,5 +138,21 @@ namespace SupermarketTogetherKacker.tools
             MeshRenderer modelMr = root.AddComponent<MeshRenderer>();
             modelMr.sharedMaterials = cachedMaterials;
         }
+
+        public static void RemoveIfPresent(GameObject npcObj)
+        {
+            if (npcObj == null) return;
+            Transform v1 = npcObj.transform.Find("KurotsukiCustomAvatar");
+            if (v1 != null) UnityEngine.Object.Destroy(v1.gameObject);
+            Transform v2 = npcObj.transform.Find(AvatarNodeName);
+            if (v2 != null)
+            {
+                UnityEngine.Object.Destroy(v2.gameObject);
+                foreach (SkinnedMeshRenderer smr in npcObj.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                    if (smr != null) smr.enabled = true;
+                foreach (MeshRenderer mr in npcObj.GetComponentsInChildren<MeshRenderer>(true))
+                    if (mr != null) mr.enabled = true;
+            }
+        }
     }
 }
