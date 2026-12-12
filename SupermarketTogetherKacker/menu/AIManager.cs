@@ -20,6 +20,7 @@ namespace SupermarketTogetherKacker.menu
         public static bool autoSchedule = false;
         public static bool autoExpand = false;
         public static bool autoBuildShelves = false;
+        public static bool autoPromos = true;
         public static bool aiAvatarEnabled = true;
 
         // Telemetry
@@ -51,6 +52,8 @@ namespace SupermarketTogetherKacker.menu
 
         private static readonly MethodInfo updateArrayMethod = typeof(Data_Container).GetMethod(
             "CmdUpdateArrayValues", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly MethodInfo updateStorageArrayMethod = typeof(Data_Container).GetMethod(
+            "CmdUpdateArrayValuesStorage", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
         private static readonly MethodInfo pricePerBoxMethod = typeof(ManagerBlackboard).GetMethod(
             "PricePerBoxRetrieve", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
 
@@ -59,6 +62,14 @@ namespace SupermarketTogetherKacker.menu
             if (dc != null && updateArrayMethod != null)
             {
                 updateArrayMethod.Invoke(dc, new object[] { slotIdx, prodId, qty });
+            }
+        }
+
+        private static void UpdateStorageSlot(Data_Container dc, int slotIdx, int prodId, int qty)
+        {
+            if (dc != null && updateStorageArrayMethod != null)
+            {
+                updateStorageArrayMethod.Invoke(dc, new object[] { slotIdx, qty > 0 ? prodId : -1, Mathf.Max(0, qty) });
             }
         }
 
@@ -382,11 +393,19 @@ namespace SupermarketTogetherKacker.menu
             int orderedThisPass = 0;
             int lowStock = 0;
 
+            List<Data_Container> storageContainers = new List<Data_Container>();
+            List<Data_Container> storeShelves = new List<Data_Container>();
             foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
             {
                 if (dc == null || dc.productInfoArray == null) continue;
                 string n = dc.gameObject.name.ToLowerInvariant();
-                if (n.Contains("checkout") || n.Contains("storage")) continue;
+                if (n.Contains("checkout")) continue;
+                if (n.Contains("storage")) storageContainers.Add(dc);
+                else storeShelves.Add(dc);
+            }
+
+            foreach (Data_Container dc in storeShelves)
+            {
 
                 for (int slot = 0; slot + 1 < dc.productInfoArray.Length; slot += 2)
                 {
@@ -431,7 +450,7 @@ namespace SupermarketTogetherKacker.menu
                         continue;
                     }
 
-                    // Legit mode: first pull from existing ground/storage boxes
+                    // Legit mode: 1) pull from ground boxes, 2) pull from storage shelves, 3) optional buy
                     int added = 0;
                     if (boxesByProd.ContainsKey(prodId))
                     {
@@ -443,6 +462,25 @@ namespace SupermarketTogetherKacker.menu
                             added += take;
                             needed -= take;
                             if (box.numberOfProducts <= 0) Mods.DeleteObject(box.gameObject);
+                        }
+                    }
+
+                    if (needed > 0 && storageContainers.Count > 0)
+                    {
+                        foreach (Data_Container st in storageContainers)
+                        {
+                            if (needed <= 0) break;
+                            for (int stSlot = 0; stSlot + 1 < st.productInfoArray.Length && needed > 0; stSlot += 2)
+                            {
+                                if (st.productInfoArray[stSlot] == prodId && st.productInfoArray[stSlot + 1] > 0)
+                                {
+                                    int take = Mathf.Min(needed, st.productInfoArray[stSlot + 1]);
+                                    int rem = st.productInfoArray[stSlot + 1] - take;
+                                    UpdateStorageSlot(st, stSlot / 2, prodId, rem);
+                                    added += take;
+                                    needed -= take;
+                                }
+                            }
                         }
                     }
 
@@ -507,6 +545,22 @@ namespace SupermarketTogetherKacker.menu
                 lastCheckedDay = gd.gameDay;
                 int n = CoolGUI.SetOptimalPrices();
                 if (n > 0) LogDecision("Prix optimises sur " + n + " produits (Jour " + gd.gameDay + ")");
+
+                if (autoPromos)
+                {
+                    ProductListing pl = gdm.GetComponent<ProductListing>();
+                    MethodInfo saleMethod = typeof(ProductListing).GetMethod("CmdSetProductOnSale", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    if (pl != null && saleMethod != null && pl.availableProducts != null && pl.availableProducts.Count > 0)
+                    {
+                        int maxSales = Mathf.Clamp(pl.allowedSimultaneousSales, 1, 3);
+                        for (int i = 0; i < maxSales && i < pl.availableProducts.Count; i++)
+                        {
+                            int pid = pl.availableProducts[UnityEngine.Random.Range(0, pl.availableProducts.Count)];
+                            saleMethod.Invoke(pl, new object[] { pid, 1 });
+                        }
+                        LogDecision("Promotions du jour activees (" + maxSales + " produits)");
+                    }
+                }
             }
 
             if (autoBills && gd.gameFunds > reserveCash + 500f)

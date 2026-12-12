@@ -41,16 +41,44 @@ namespace SupermarketTogetherKacker.tools
             float walkCycle = moving ? Mathf.Sin(t * 7.5f) : 0f;
             float breath = Mathf.Sin(t * 2.2f);
 
-            // Lower arms naturally from T-pose + swing when walking
+            // Lower arms naturally from T-pose + swing when walking or wave when player is close
+            bool waving = false;
+            if (!moving && transform.parent != null)
+            {
+                GameObject lp = GameObject.Find("LocalGamePlayer");
+                if (lp != null)
+                {
+                    Vector3 toPlayer = lp.transform.position - transform.parent.position;
+                    toPlayer.y = 0f;
+                    float dist = toPlayer.magnitude;
+                    if (dist < 4.0f && dist > 0.2f)
+                    {
+                        Quaternion targetRot = Quaternion.LookRotation(toPlayer);
+                        transform.parent.rotation = Quaternion.Slerp(transform.parent.rotation, targetRot, Time.unscaledDeltaTime * 3.5f);
+                    }
+                    if (dist < 2.6f) waving = true;
+                }
+            }
+
             if (leftUpperArm != null)
                 leftUpperArm.localRotation = baseLUA * Quaternion.Euler(walkCycle * 22f, 0f, 66f + breath * 1.5f);
             if (rightUpperArm != null)
-                rightUpperArm.localRotation = baseRUA * Quaternion.Euler(-walkCycle * 22f, 0f, -66f - breath * 1.5f);
+            {
+                if (waving)
+                    rightUpperArm.localRotation = baseRUA * Quaternion.Euler(-20f, 0f, 25f + Mathf.Sin(t * 7f) * 18f);
+                else
+                    rightUpperArm.localRotation = baseRUA * Quaternion.Euler(-walkCycle * 22f, 0f, -66f - breath * 1.5f);
+            }
 
             if (leftLowerArm != null)
                 leftLowerArm.localRotation = baseLLA * Quaternion.Euler(0f, 0f, 12f + (moving ? Mathf.Max(0f, -walkCycle) * 14f : 0f));
             if (rightLowerArm != null)
-                rightLowerArm.localRotation = baseRLA * Quaternion.Euler(0f, 0f, -12f - (moving ? Mathf.Max(0f, walkCycle) * 14f : 0f));
+            {
+                if (waving)
+                    rightLowerArm.localRotation = baseRLA * Quaternion.Euler(0f, 0f, 35f + Mathf.Sin(t * 7f) * 15f);
+                else
+                    rightLowerArm.localRotation = baseRLA * Quaternion.Euler(0f, 0f, -12f - (moving ? Mathf.Max(0f, walkCycle) * 14f : 0f));
+            }
 
             // Walk leg swing
             if (leftUpperLeg != null)

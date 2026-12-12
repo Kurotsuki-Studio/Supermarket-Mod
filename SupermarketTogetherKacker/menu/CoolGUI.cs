@@ -102,6 +102,7 @@ namespace SupermarketTogetherKacker.menu
         public static bool autoAntiThief = false;
         public static bool autoRepairCheckouts = false;
         public static bool chatAdminOnly = false;
+        public static bool safeMode = true;
         private float lastAutoTickTime = 0f;
         private ChatController cachedChat = null;
         private int lastChatLen = -1;
@@ -400,7 +401,10 @@ namespace SupermarketTogetherKacker.menu
             menu.AIManager.autoExpand = GUILayout.Toggle(menu.AIManager.autoExpand, "Auto-Croissance (Tiers/Espace/Staff)");
             menu.AIManager.autoBuildShelves = GUILayout.Toggle(menu.AIManager.autoBuildShelves, "Auto-Construction Rayons");
             GUILayout.EndHorizontal();
-            menu.AIManager.aiAvatarEnabled = GUILayout.Toggle(menu.AIManager.aiAvatarEnabled, "Avatar [IA] Manager dans le monde (Visible par tous)");
+            GUILayout.BeginHorizontal();
+            menu.AIManager.aiAvatarEnabled = GUILayout.Toggle(menu.AIManager.aiAvatarEnabled, "Avatar Kurotsuki [IA] (Visible par tous)");
+            menu.AIManager.autoPromos = GUILayout.Toggle(menu.AIManager.autoPromos, "Promotions Auto");
+            GUILayout.EndHorizontal();
 
             GUILayout.Space(6);
             GUILayout.Label("<b><color=#FFD700>Analyse en direct : </color></b>"
@@ -550,6 +554,11 @@ namespace SupermarketTogetherKacker.menu
             {
                 chatAdminOnly = !chatAdminOnly;
                 Notify.Send(chatAdminOnly ? "Grosses commandes réservées à l'hôte" : "Commandes ouvertes à tous", Notify.NotificationType.Info);
+            }
+            if (GUILayout.Button(safeMode ? "<color=green>Safe Mode: ON</color>" : "<color=red>Safe Mode: OFF</color>", GUILayout.Height(25)))
+            {
+                safeMode = !safeMode;
+                Notify.Send(safeMode ? "Boutons destructeurs protégés" : "Protection désactivée", Notify.NotificationType.Info);
             }
             GUILayout.EndHorizontal();
 
@@ -2582,16 +2591,24 @@ namespace SupermarketTogetherKacker.menu
             }
             if (GUILayout.Button("Delete All Networked Items", GUILayout.Height(25)))
             {
-                foreach (NetworkIdentity item in FindObjectsByType<NetworkIdentity>(FindObjectsSortMode.None))
+                if (safeMode) { Notify.Send("Bloqué par Safe Mode (désactive dans Boosts / QoL)", Notify.NotificationType.Warning); }
+                else
                 {
-                    Mods.DeleteObject(item.gameObject);
+                    foreach (NetworkIdentity item in FindObjectsByType<NetworkIdentity>(FindObjectsSortMode.None))
+                    {
+                        Mods.DeleteObject(item.gameObject);
+                    }
+                    Notify.Send("Destroyed All Networked Items", Notify.NotificationType.Success);
                 }
-                Notify.Send("Destroyed All Networked Items", Notify.NotificationType.Success);
             }
             if (GUILayout.Button("Delete UI", GUILayout.Height(25)))
             {
-                Mods.DeleteObject(GameObject.Find("GameCanvas"));
-                Notify.Send("Destroyed UI", Notify.NotificationType.Success);
+                if (safeMode) { Notify.Send("Bloqué par Safe Mode (désactive dans Boosts / QoL)", Notify.NotificationType.Warning); }
+                else
+                {
+                    Mods.DeleteObject(GameObject.Find("GameCanvas"));
+                    Notify.Send("Destroyed UI", Notify.NotificationType.Success);
+                }
             }
             
             if (GUILayout.Button("Delete Main Components", GUILayout.Height(25)))

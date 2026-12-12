@@ -63,8 +63,8 @@ namespace SupermarketTogetherKacker.Patches
                 {
                     case "!help":
                     case "!aide":
-                        SendChatReply(hostPoc, "!ai [legit|turbo] | !tp [nom] | !tpall | !up | !money <n> | !mult <n> | !pts <n> | !resetskills | !clearchat");
-                        SendChatReply(hostPoc, "!box <id> [qte] | !emptybox [n] | !rdmbox [n] | !boxes | !clean | !bestprices | !paybills");
+                        SendChatReply(hostPoc, "!ai [legit|auto|turbo|status] | !buy <id> [nb] | !stats | !tp [nom] | !up | !money <n> | !mult <n> | !pts <n>");
+                        SendChatReply(hostPoc, "!box <id> [qte] | !emptybox [n] | !rdmbox [n] | !boxes | !clean | !bestprices | !paybills | !resetskills | !clearchat");
                         SendChatReply(hostPoc, "!trash | !stolen | !repair | !time <h m s> | !freeze | !open | !endday | !info");
                         break;
 
@@ -437,6 +437,43 @@ namespace SupermarketTogetherKacker.Patches
                             int mm = Mathf.FloorToInt((gd.NetworktimeOfDay - hh) * 60f);
                             SendChatReply(hostPoc, string.Format("Argent: {0:0.00}$ | Lvl: {1} | Pts: {2} | Heure: {3:00}:{4:00} | Mult: {5:0.0}x",
                                 gd.gameFunds, gd.gameFranchiseLevel, gd.gameFranchisePoints, hh, mm, CoolGUI.moneyMultiplier));
+                        }
+                        break;
+
+                    case "!stats":
+                        if (gd != null)
+                        {
+                            SendChatReply(hostPoc, string.Format("Jour {0} | Caisse: {1:0.00}$ | Clients: {2} | Ruptures: {3} | Caisses IA: {4} | Restock IA: {5}",
+                                gd.gameDay, gd.gameFunds, menu.AIManager.liveCustomersCount, menu.AIManager.liveLowStockCount,
+                                menu.AIManager.totalCheckouts, menu.AIManager.totalRestocked));
+                        }
+                        break;
+
+                    case "!buy":
+                        if (gdm != null && gd != null && parts.Length >= 2 && int.TryParse(parts[1], out int buyId))
+                        {
+                            ManagerBlackboard mb = gdm.GetComponent<ManagerBlackboard>();
+                            GameObject target = __instance != null ? __instance.gameObject : lp;
+                            int nb = 1;
+                            if (parts.Length >= 3) int.TryParse(parts[2], out nb);
+                            nb = Mathf.Clamp(nb, 1, 10);
+                            MethodInfo pm = typeof(ManagerBlackboard).GetMethod("PricePerBoxRetrieve", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                            float price = (mb != null && pm != null && pm.Invoke(mb, new object[] { buyId }) is float pf) ? pf : 0f;
+                            float total = price * nb;
+                            if (price > 0f && gd.gameFunds >= total && mb != null && target != null)
+                            {
+                                gd.CmdAlterFundsWithoutExperience(-total);
+                                for (int i = 0; i < nb; i++)
+                                {
+                                    Vector3 pos = target.transform.position + target.transform.forward * (1.8f + (i / 3) * 0.6f) + target.transform.right * ((i % 3) * 0.6f - 0.6f) + Vector3.up * 0.6f;
+                                    mb.CmdSpawnBoxFromPlayer(pos, buyId, 12, 1f);
+                                }
+                                SendChatReply(hostPoc, "Achete " + nb + "x ID " + buyId + " (-" + total.ToString("0.00") + "$)");
+                            }
+                            else
+                            {
+                                SendChatReply(hostPoc, "Fonds insuffisants ou ID invalide (" + total.ToString("0.00") + "$)");
+                            }
                         }
                         break;
                 }
