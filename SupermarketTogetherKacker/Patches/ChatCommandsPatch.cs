@@ -34,28 +34,33 @@ namespace SupermarketTogetherKacker.Patches
             "RpcReceiveChatMsg", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
         private static readonly MethodInfo localChatMethod = typeof(PlayerObjectController).GetMethod(
             "UserCode_RpcReceiveChatMsg__String__String", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        private static readonly MethodInfo addToChatOutputMethod = typeof(ChatController).GetMethod(
-            "AddToChatOutput", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
         private static string lastHandledMsg = "";
         private static float lastHandledTime = -1f;
 
         private static void SendChatReply(PlayerObjectController poc, string msg)
         {
+            if (poc == null)
+            {
+                GameObject lp = GameObject.Find("LocalGamePlayer");
+                if (lp != null) poc = lp.GetComponent<PlayerObjectController>();
+            }
             if (NetworkServer.active && poc != null && rpcChatMethod != null)
             {
                 rpcChatMethod.Invoke(poc, new object[] { "[MOD]", msg });
                 return;
             }
-            ChatController cc = UnityEngine.Object.FindFirstObjectByType<ChatController>();
-            if (cc != null && addToChatOutputMethod != null)
-            {
-                addToChatOutputMethod.Invoke(cc, new object[] { "<color=#00FFFF>[MOD]</color>: " + msg });
-                return;
-            }
             if (poc != null && localChatMethod != null)
             {
-                localChatMethod.Invoke(poc, new object[] { "[MOD]", msg });
-                return;
+                try
+                {
+                    localChatMethod.Invoke(poc, new object[] { "[MOD]", msg });
+                    return;
+                }
+                catch (Exception) { }
+            }
+            if (poc != null)
+            {
+                try { poc.SendChatMsg("[MOD] " + msg); return; } catch (Exception) { }
             }
             Notify.Send(msg, Notify.NotificationType.Info);
         }
@@ -554,10 +559,20 @@ namespace SupermarketTogetherKacker.Patches
     [HarmonyPatch(typeof(ChatController), "AddToChatOutput")]
     public class ChatOverflowFixPatch
     {
-        static void Postfix(ChatController __instance)
+        static void Postfix(ChatController __instance, string __0)
         {
             try
             {
+                if (!NetworkServer.active && !string.IsNullOrEmpty(__0))
+                {
+                    string trimmed = __0.Trim();
+                    if (trimmed.StartsWith("!"))
+                    {
+                        GameObject lp = GameObject.Find("LocalGamePlayer");
+                        PlayerObjectController localPoc = lp != null ? lp.GetComponent<PlayerObjectController>() : null;
+                        if (localPoc != null) ChatCommandsPatch.HandleCommand(localPoc, trimmed);
+                    }
+                }
                 if (__instance == null || __instance.ChatDisplayOutput == null) return;
                 __instance.ChatDisplayOutput.overflowMode = TMPro.TextOverflowModes.Truncate;
                 string txt = __instance.ChatDisplayOutput.text;
