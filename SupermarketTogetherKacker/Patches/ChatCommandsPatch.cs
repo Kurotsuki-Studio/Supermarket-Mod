@@ -578,6 +578,34 @@ namespace SupermarketTogetherKacker.Patches
         }
     }
 
+    [HarmonyPatch(typeof(Steamworks.SteamApps), "BIsSubscribedApp")]
+    public class SteamSubscribedAppPatch
+    {
+        static bool Prefix(ref bool __result)
+        {
+            if (CoolGUI.unlockSteamDLC)
+            {
+                __result = true;
+                return false;
+            }
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Steamworks.SteamApps), "BIsAppInstalled")]
+    public class SteamAppInstalledPatch
+    {
+        static bool Prefix(ref bool __result)
+        {
+            if (CoolGUI.unlockSteamDLC)
+            {
+                __result = true;
+                return false;
+            }
+            return true;
+        }
+    }
+
     [HarmonyPatch(typeof(ChatController), "AddToChatOutput")]
     public class ChatOverflowFixPatch
     {

@@ -3669,6 +3669,15 @@ namespace SupermarketTogetherKacker.menu
                         if (m != null) m.Invoke(bm, null);
                     }
                 }
+                foreach (AchievementsManager am in FindObjectsByType<AchievementsManager>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    if (am != null && am.unlockedArray != null)
+                    {
+                        for (int i = 0; i < am.unlockedArray.Length; i++) am.unlockedArray[i] = true;
+                        var mInit = typeof(AchievementsManager).GetMethod("InitUIUnlockablesCreation", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                        if (mInit != null) mInit.Invoke(am, null);
+                    }
+                }
             }
             catch (Exception) { }
         }
