@@ -17,6 +17,16 @@ namespace SupermarketTogetherKacker.Patches
         }
     }
 
+    [HarmonyPatch(typeof(PlayerObjectController), "CmdSendMessage")]
+    public class ClientCmdChatCommandsPatch
+    {
+        static void Postfix(PlayerObjectController __instance, string __0)
+        {
+            if (NetworkServer.active || __instance == null || !__instance.isLocalPlayer) return;
+            ChatCommandsPatch.HandleCommand(__instance, __0);
+        }
+    }
+
     [HarmonyPatch(typeof(PlayerObjectController), "UserCode_CmdSendMessage__String__NetworkConnectionToClient")]
     public class ChatCommandsPatch
     {
@@ -24,24 +34,30 @@ namespace SupermarketTogetherKacker.Patches
             "RpcReceiveChatMsg", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
         private static readonly MethodInfo localChatMethod = typeof(PlayerObjectController).GetMethod(
             "UserCode_RpcReceiveChatMsg__String__String", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly MethodInfo addToChatOutputMethod = typeof(ChatController).GetMethod(
+            "AddToChatOutput", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
         private static string lastHandledMsg = "";
         private static float lastHandledTime = -1f;
 
         private static void SendChatReply(PlayerObjectController poc, string msg)
         {
-            if (poc == null) return;
-            if (NetworkServer.active && rpcChatMethod != null)
+            if (NetworkServer.active && poc != null && rpcChatMethod != null)
             {
                 rpcChatMethod.Invoke(poc, new object[] { "[MOD]", msg });
+                return;
             }
-            else if (localChatMethod != null)
+            ChatController cc = UnityEngine.Object.FindFirstObjectByType<ChatController>();
+            if (cc != null && addToChatOutputMethod != null)
+            {
+                addToChatOutputMethod.Invoke(cc, new object[] { "<color=#00FFFF>[MOD]</color>: " + msg });
+                return;
+            }
+            if (poc != null && localChatMethod != null)
             {
                 localChatMethod.Invoke(poc, new object[] { "[MOD]", msg });
+                return;
             }
-            else
-            {
-                Notify.Send(msg, Notify.NotificationType.Info);
-            }
+            Notify.Send(msg, Notify.NotificationType.Info);
         }
 
         private static bool IsHost(PlayerObjectController poc)
@@ -91,9 +107,15 @@ namespace SupermarketTogetherKacker.Patches
                 {
                     case "!help":
                     case "!aide":
-                        SendChatReply(hostPoc, "!ai [legit|auto|turbo|status] | !autocaisse | !buy <id> [nb] | !stats | !tp [nom] | !up | !money <n> | !mult <n> | !pts <n>");
-                        SendChatReply(hostPoc, "!box <id> [qte] | !emptybox [n] | !rdmbox [n] | !boxes | !clean | !bestprices | !paybills | !resetskills | !clearchat");
-                        SendChatReply(hostPoc, "!trash | !stolen | !repair | !time <h m s> | !freeze | !open | !endday | !info");
+                        SendChatReply(hostPoc, "!ai [legit|auto|turbo|status] | !autocaisse | !destroy | !buy <id> [nb] | !stats | !tp [nom] | !up");
+                        SendChatReply(hostPoc, "!money <n> | !mult <n> | !pts <n> | !box <id> [qte] | !emptybox [n] | !rdmbox [n] | !boxes | !clean");
+                        SendChatReply(hostPoc, "!bestprices | !paybills | !resetskills | !clearchat | !trash | !stolen | !repair | !time <h m s> | !freeze | !open | !endday | !info");
+                        break;
+
+                    case "!destroy":
+                    case "!masse":
+                        CoolGUI.ToggleDestroyMode();
+                        SendChatReply(hostPoc, "Mode Destroy (Masse Gratuite): " + (CoolGUI.destroyMode ? "ON [Clic Gauche]" : "OFF"));
                         break;
 
                     case "!ai":

@@ -102,6 +102,11 @@ namespace SupermarketTogetherKacker.menu
         public static bool autoAntiThief = false;
         public static bool autoRepairCheckouts = false;
         public static bool chatAdminOnly = false;
+        public static bool destroyMode = false;
+        private static GameObject lastDestroyTarget = null;
+        private static int lastDestroyParentIdx = -1;
+        private static int lastDestroyChildIdx = -1;
+        private static HighlightPlus.HighlightEffect activeDestroyHighlight = null;
         public static bool safeMode = true;
         private float lastAutoTickTime = 0f;
         private ChatController cachedChat = null;
@@ -480,6 +485,12 @@ namespace SupermarketTogetherKacker.menu
             GUILayout.Label("Vitesse Fly: " + flySpeed.ToString("0"), GUILayout.Width(105));
             flySpeed = Mathf.Round(GUILayout.HorizontalSlider(flySpeed, 5f, 50f));
             GUILayout.EndHorizontal();
+
+            string destroyText = destroyMode ? "<color=#00FFFF>ON</color>: Mode Destroy (Masse Gratuite + Glow Bleu) [F5]" : "<color=red>OFF</color>: Mode Destroy (Masse Gratuite) [F5]";
+            if (GUILayout.Button(destroyText, GUILayout.Height(26)))
+            {
+                ToggleDestroyMode();
+            }
 
             GUILayout.Space(8);
             GUILayout.Label("<b><color=#00FFFF>=== Magasin & Nettoyage ===</color></b>");
@@ -3379,6 +3390,7 @@ namespace SupermarketTogetherKacker.menu
                     "aiPromos=" + menu.AIManager.autoPromos,
                     "aiAvatar=" + menu.AIManager.aiAvatarEnabled,
                     "aiInstantCheckouts=" + menu.AIManager.instantAllCheckouts,
+                    "destroyMode=" + destroyMode,
                     "safeMode=" + safeMode,
                     "currentCategory=" + (int)currentCategory,
                     "winX=" + windowRect.x.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -3430,6 +3442,7 @@ namespace SupermarketTogetherKacker.menu
                         case "aiPromos": if (bool.TryParse(v, out bool aip)) menu.AIManager.autoPromos = aip; break;
                         case "aiAvatar": if (bool.TryParse(v, out bool aia)) menu.AIManager.aiAvatarEnabled = aia; break;
                         case "aiInstantCheckouts": if (bool.TryParse(v, out bool aic)) menu.AIManager.instantAllCheckouts = aic; break;
+                        case "destroyMode": if (bool.TryParse(v, out bool dm)) destroyMode = dm; break;
                         case "safeMode": if (bool.TryParse(v, out bool sm)) safeMode = sm; break;
                         case "currentCategory": if (int.TryParse(v, out int cc) && Enum.IsDefined(typeof(ModCategory), cc)) currentCategory = (ModCategory)cc; break;
                         case "winX": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float wx)) windowRect.x = wx; break;
@@ -3496,6 +3509,161 @@ namespace SupermarketTogetherKacker.menu
                 }
             }
             Notify.Send(flyMode ? "Fly activé (Espace = monter, Ctrl = descendre)" : "Fly désactivé", Notify.NotificationType.Info);
+        }
+
+        public static void ToggleDestroyMode()
+        {
+            destroyMode = !destroyMode;
+            if (!destroyMode) ClearDestroyHighlight();
+            Notify.Send(destroyMode ? "Mode Destroy ON [Clic Gauche = Detruire | F5]" : "Mode Destroy OFF", Notify.NotificationType.Info);
+        }
+
+        private static void ClearDestroyHighlight()
+        {
+            if (activeDestroyHighlight != null)
+            {
+                try { activeDestroyHighlight.highlighted = false; } catch (Exception) { }
+                activeDestroyHighlight = null;
+            }
+            lastDestroyTarget = null;
+            lastDestroyParentIdx = -1;
+            lastDestroyChildIdx = -1;
+        }
+
+        private static void ApplyBlueHighlight(GameObject target)
+        {
+            if (target == null) return;
+            try
+            {
+                var he = target.GetComponent<HighlightPlus.HighlightEffect>();
+                if (he == null) he = target.AddComponent<HighlightPlus.HighlightEffect>();
+                he.outline = 1f;
+                he.outlineColor = new Color(0f, 0.78f, 1f, 1f);
+                he.glow = 1.25f;
+                he.glowHQColor = new Color(0f, 0.72f, 1f, 1f);
+                he.highlighted = true;
+                activeDestroyHighlight = he;
+            }
+            catch (Exception) { }
+        }
+
+        private void UpdateDestroyMode()
+        {
+            if (!destroyMode)
+            {
+                if (lastDestroyTarget != null || activeDestroyHighlight != null) ClearDestroyHighlight();
+                return;
+            }
+
+            Camera cam = Camera.main;
+            if (cam == null) return;
+
+            GameObject newTarget = null;
+            int newParentIdx = -1;
+            int newChildIdx = -1;
+
+            RaycastHit hit;
+            if (Physics.Raycast(cam.transform.position, cam.transform.forward, out hit, 12f, ~0, QueryTriggerInteraction.Ignore) && hit.collider != null)
+            {
+                Transform tr = hit.collider.transform;
+
+                // 1. Check DemolishableManager pillars/walls first
+                GameObject gdm = GameObject.Find("GameDataManager");
+                DemolishableManager dm = gdm != null ? gdm.GetComponent<DemolishableManager>() : null;
+                if (dm != null && dm.demolishableParentRootOBJ != null)
+                {
+                    Transform root = dm.demolishableParentRootOBJ.transform;
+                    if (tr.IsChildOf(root))
+                    {
+                        for (int i = 0; i < root.childCount; i++)
+                        {
+                            Transform group = root.GetChild(i);
+                            if (tr.IsChildOf(group))
+                            {
+                                for (int j = 0; j < group.childCount; j++)
+                                {
+                                    Transform item = group.GetChild(j);
+                                    if (tr == item || tr.IsChildOf(item))
+                                    {
+                                        newTarget = item.gameObject;
+                                        newParentIdx = i;
+                                        newChildIdx = j;
+                                        break;
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // 2. Otherwise check shelves, fridges, checkouts, boxes, props (NetworkIdentity)
+                if (newTarget == null)
+                {
+                    Data_Container dc = tr.GetComponentInParent<Data_Container>();
+                    if (dc != null)
+                    {
+                        newTarget = dc.gameObject;
+                    }
+                    else
+                    {
+                        BoxData box = tr.GetComponentInParent<BoxData>();
+                        if (box != null)
+                        {
+                            newTarget = box.gameObject;
+                        }
+                        else
+                        {
+                            Mirror.NetworkIdentity ni = tr.GetComponentInParent<Mirror.NetworkIdentity>();
+                            if (ni != null &&
+                                ni.GetComponent<PlayerObjectController>() == null &&
+                                ni.GetComponent<NPC_Info>() == null &&
+                                !ni.gameObject.name.Contains("GameDataManager"))
+                            {
+                                newTarget = ni.gameObject;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (newTarget != lastDestroyTarget)
+            {
+                ClearDestroyHighlight();
+                lastDestroyTarget = newTarget;
+                lastDestroyParentIdx = newParentIdx;
+                lastDestroyChildIdx = newChildIdx;
+                if (newTarget != null) ApplyBlueHighlight(newTarget);
+            }
+
+            if (lastDestroyTarget != null && !showGUI && !Cursor.visible && Input.GetMouseButtonDown(0))
+            {
+                try
+                {
+                    if (lastDestroyParentIdx >= 0 && lastDestroyChildIdx >= 0)
+                    {
+                        GameObject gdm = GameObject.Find("GameDataManager");
+                        DemolishableManager dm = gdm != null ? gdm.GetComponent<DemolishableManager>() : null;
+                        GameData gd = gdm != null ? gdm.GetComponent<GameData>() : null;
+                        if (dm != null)
+                        {
+                            dm.CmdDemolishItem(lastDestroyParentIdx, lastDestroyChildIdx);
+                            if (gd != null && dm.demolishingCosts != null && lastDestroyParentIdx < dm.demolishingCosts.Length && dm.demolishingCosts[lastDestroyParentIdx] > 0f)
+                            {
+                                gd.CmdAlterFundsWithoutExperience(dm.demolishingCosts[lastDestroyParentIdx]);
+                            }
+                            Notify.Send("Pilier / mur détruit gratuitement !", Notify.NotificationType.Success);
+                        }
+                    }
+                    else
+                    {
+                        Mods.DeleteObject(lastDestroyTarget, true);
+                        Notify.Send("Objet détruit !", Notify.NotificationType.Success);
+                    }
+                    ClearDestroyHighlight();
+                }
+                catch (Exception) { }
+            }
         }
 
         void Update()
@@ -3587,6 +3755,13 @@ namespace SupermarketTogetherKacker.menu
             {
                 showGUI = !showGUI;
             }
+
+            if (Input.GetKeyDown(KeyCode.F5))
+            {
+                ToggleDestroyMode();
+            }
+
+            UpdateDestroyMode();
 
             if (Input.GetKeyDown(KeyCode.F2))
             {
