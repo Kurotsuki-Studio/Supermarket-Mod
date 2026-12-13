@@ -408,6 +408,7 @@ namespace SupermarketTogetherKacker.menu
             menu.AIManager.aiAvatarEnabled = GUILayout.Toggle(menu.AIManager.aiAvatarEnabled, "Avatar Kurotsuki [IA] (Visible par tous)");
             menu.AIManager.autoPromos = GUILayout.Toggle(menu.AIManager.autoPromos, "Promotions Auto");
             GUILayout.EndHorizontal();
+            menu.AIManager.instantAllCheckouts = GUILayout.Toggle(menu.AIManager.instantAllCheckouts, "Auto-Caisse Instant (Toutes les caisses en même temps)");
 
             GUILayout.Space(6);
             GUILayout.Label("<b><color=#FFD700>Analyse en direct : </color></b>"
@@ -3377,6 +3378,7 @@ namespace SupermarketTogetherKacker.menu
                     "aiSchedule=" + menu.AIManager.autoSchedule,
                     "aiPromos=" + menu.AIManager.autoPromos,
                     "aiAvatar=" + menu.AIManager.aiAvatarEnabled,
+                    "aiInstantCheckouts=" + menu.AIManager.instantAllCheckouts,
                     "safeMode=" + safeMode,
                     "currentCategory=" + (int)currentCategory,
                     "winX=" + windowRect.x.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -3427,6 +3429,7 @@ namespace SupermarketTogetherKacker.menu
                         case "aiSchedule": if (bool.TryParse(v, out bool ais)) menu.AIManager.autoSchedule = ais; break;
                         case "aiPromos": if (bool.TryParse(v, out bool aip)) menu.AIManager.autoPromos = aip; break;
                         case "aiAvatar": if (bool.TryParse(v, out bool aia)) menu.AIManager.aiAvatarEnabled = aia; break;
+                        case "aiInstantCheckouts": if (bool.TryParse(v, out bool aic)) menu.AIManager.instantAllCheckouts = aic; break;
                         case "safeMode": if (bool.TryParse(v, out bool sm)) safeMode = sm; break;
                         case "currentCategory": if (int.TryParse(v, out int cc) && Enum.IsDefined(typeof(ModCategory), cc)) currentCategory = (ModCategory)cc; break;
                         case "winX": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float wx)) windowRect.x = wx; break;

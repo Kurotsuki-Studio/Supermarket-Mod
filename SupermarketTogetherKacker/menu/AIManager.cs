@@ -51,6 +51,8 @@ namespace SupermarketTogetherKacker.menu
         public static bool autoBuildShelves = false;
         public static bool autoPromos = true;
         public static bool aiAvatarEnabled = true;
+        public static bool instantAllCheckouts = false;
+        private float instantCheckoutTimer = 0f;
 
         // Telemetry
         public static int totalRestocked = 0;
@@ -282,6 +284,12 @@ namespace SupermarketTogetherKacker.menu
                 catch (Exception ex) { LogErrorThrottled("AvatarScan", ex); }
             }
 
+            if (instantAllCheckouts && Time.unscaledTime - instantCheckoutTimer >= 0.25f && GameObject.Find("GameDataManager") != null)
+            {
+                instantCheckoutTimer = Time.unscaledTime;
+                RunInstantAllCheckouts();
+            }
+
             if (!aiEnabled)
             {
                 hasWalkTarget = false;
@@ -332,6 +340,47 @@ namespace SupermarketTogetherKacker.menu
             {
                 LogErrorThrottled("UpdateLoop", ex);
             }
+        }
+
+        private void RunInstantAllCheckouts()
+        {
+            try
+            {
+                ProductCheckoutSpawn[] checkoutItems = FindObjectsByType<ProductCheckoutSpawn>(FindObjectsSortMode.None);
+                if (checkoutItems != null)
+                {
+                    foreach (ProductCheckoutSpawn p in checkoutItems)
+                    {
+                        if (p != null)
+                        {
+                            try { p.CmdAddProductValueToCheckout(); } catch (Exception) { }
+                        }
+                    }
+                }
+
+                foreach (Data_Container dc in FindObjectsByType<Data_Container>(FindObjectsSortMode.None))
+                {
+                    if (!IsCheckout(dc) || dc.isCheckoutClosed) continue;
+                    if (dc.isBroken)
+                    {
+                        try { dc.CmdFixBreakingEvent(); } catch (Exception) { }
+                    }
+                    if (dc.checkoutProductValue > 0.01f)
+                    {
+                        NPC_Info custInfo = dc.currentNPC != null ? dc.currentNPC.GetComponent<NPC_Info>() : null;
+                        if (custInfo == null || custInfo.alreadyGaveMoney)
+                        {
+                            try
+                            {
+                                dc.CmdReceivePayment(0f);
+                                totalCheckouts++;
+                            }
+                            catch (Exception) { }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { LogErrorThrottled("InstantCheckout", ex); }
         }
 
         private void DespawnAvatar()

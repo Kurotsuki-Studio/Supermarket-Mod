@@ -91,7 +91,7 @@ namespace SupermarketTogetherKacker.Patches
                 {
                     case "!help":
                     case "!aide":
-                        SendChatReply(hostPoc, "!ai [legit|auto|turbo|status] | !buy <id> [nb] | !stats | !tp [nom] | !up | !money <n> | !mult <n> | !pts <n>");
+                        SendChatReply(hostPoc, "!ai [legit|auto|turbo|status] | !autocaisse | !buy <id> [nb] | !stats | !tp [nom] | !up | !money <n> | !mult <n> | !pts <n>");
                         SendChatReply(hostPoc, "!box <id> [qte] | !emptybox [n] | !rdmbox [n] | !boxes | !clean | !bestprices | !paybills | !resetskills | !clearchat");
                         SendChatReply(hostPoc, "!trash | !stolen | !repair | !time <h m s> | !freeze | !open | !endday | !info");
                         break;
@@ -116,6 +116,12 @@ namespace SupermarketTogetherKacker.Patches
                         }
                         else { menu.AIManager.ToggleAI(); }
                         SendChatReply(hostPoc, "AI Manager: " + (menu.AIManager.aiEnabled ? "ON (" + (menu.AIManager.legitMode ? "Legit" : "Turbo") + ")" : "OFF"));
+                        break;
+
+                    case "!autocaisse":
+                    case "!autocheckout":
+                        menu.AIManager.instantAllCheckouts = !menu.AIManager.instantAllCheckouts;
+                        SendChatReply(hostPoc, "Auto-Caisse Instant (toutes): " + (menu.AIManager.instantAllCheckouts ? "ON" : "OFF"));
                         break;
 
                     case "!clearchat":
