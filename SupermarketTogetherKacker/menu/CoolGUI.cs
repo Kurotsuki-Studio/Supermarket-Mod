@@ -103,6 +103,7 @@ namespace SupermarketTogetherKacker.menu
         public static bool autoRepairCheckouts = false;
         public static bool chatAdminOnly = false;
         public static bool destroyMode = false;
+        public static bool unlockSteamDLC = true;
         private static GameObject lastDestroyTarget = null;
         private static int lastDestroyParentIdx = -1;
         private static int lastDestroyChildIdx = -1;
@@ -494,6 +495,17 @@ namespace SupermarketTogetherKacker.menu
 
             GUILayout.Space(8);
             GUILayout.Label("<b><color=#00FFFF>=== Magasin & Nettoyage ===</color></b>");
+            if (GUILayout.Button("<color=#00FFFF>Spawn Random Box (Produit & Qté Aléatoires)</color>", GUILayout.Height(26)))
+            {
+                SpawnTrulyRandomBox();
+            }
+            string dlcText = unlockSteamDLC ? "<color=green>ON</color>: Unlock Extension Steam (DLC)" : "<color=red>OFF</color>: Unlock Extension Steam (DLC)";
+            if (GUILayout.Button(dlcText, GUILayout.Height(26)))
+            {
+                unlockSteamDLC = !unlockSteamDLC;
+                if (unlockSteamDLC) ApplySteamDLCUnlock();
+                Notify.Send(unlockSteamDLC ? "Extension Steam (DLC) débloquée !" : "Extension Steam (DLC) désactivée", Notify.NotificationType.Success);
+            }
             if (GUILayout.Button("Supprimer tous les cartons vides", GUILayout.Height(26)))
             {
                 int count = 0;
@@ -3391,6 +3403,7 @@ namespace SupermarketTogetherKacker.menu
                     "aiAvatar=" + menu.AIManager.aiAvatarEnabled,
                     "aiInstantCheckouts=" + menu.AIManager.instantAllCheckouts,
                     "destroyMode=" + destroyMode,
+                    "unlockSteamDLC=" + unlockSteamDLC,
                     "safeMode=" + safeMode,
                     "currentCategory=" + (int)currentCategory,
                     "winX=" + windowRect.x.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -3443,6 +3456,7 @@ namespace SupermarketTogetherKacker.menu
                         case "aiAvatar": if (bool.TryParse(v, out bool aia)) menu.AIManager.aiAvatarEnabled = aia; break;
                         case "aiInstantCheckouts": if (bool.TryParse(v, out bool aic)) menu.AIManager.instantAllCheckouts = aic; break;
                         case "destroyMode": if (bool.TryParse(v, out bool dm)) destroyMode = dm; break;
+                        case "unlockSteamDLC": if (bool.TryParse(v, out bool udlc)) unlockSteamDLC = udlc; break;
                         case "safeMode": if (bool.TryParse(v, out bool sm)) safeMode = sm; break;
                         case "currentCategory": if (int.TryParse(v, out int cc) && Enum.IsDefined(typeof(ModCategory), cc)) currentCategory = (ModCategory)cc; break;
                         case "winX": if (float.TryParse(v, System.Globalization.NumberStyles.Float, ci, out float wx)) windowRect.x = wx; break;
@@ -3509,6 +3523,55 @@ namespace SupermarketTogetherKacker.menu
                 }
             }
             Notify.Send(flyMode ? "Fly activé (Espace = monter, Ctrl = descendre)" : "Fly désactivé", Notify.NotificationType.Info);
+        }
+
+        public static void SpawnTrulyRandomBox()
+        {
+            try
+            {
+                GameObject gdm = GameObject.Find("GameDataManager");
+                ManagerBlackboard mb = gdm != null ? gdm.GetComponent<ManagerBlackboard>() : null;
+                ProductListing pl = gdm != null ? gdm.GetComponent<ProductListing>() : null;
+                GameObject lp = GameObject.Find("LocalGamePlayer");
+                if (mb == null || lp == null)
+                {
+                    Notify.Send("Pas dans une partie !", Notify.NotificationType.Error);
+                    return;
+                }
+                int maxProd = (pl != null && pl.productsData != null && pl.productsData.Length > 1) ? pl.productsData.Length : 50;
+                int prodId = UnityEngine.Random.Range(0, maxProd);
+                int qty = UnityEngine.Random.Range(1, 51);
+                Vector3 pos = lp.transform.position + lp.transform.forward * 1.8f + Vector3.up * 0.6f;
+                mb.CmdSpawnBoxFromPlayer(pos, prodId, qty, UnityEngine.Random.Range(0f, 360f));
+                Notify.Send("Random Box : Produit #" + prodId + " (x" + qty + ")", Notify.NotificationType.Success);
+            }
+            catch (Exception) { }
+        }
+
+        public static void ApplySteamDLCUnlock()
+        {
+            try
+            {
+                foreach (LayoutManager lm in FindObjectsByType<LayoutManager>(FindObjectsSortMode.None))
+                {
+                    if (lm != null && lm.DLCBlockColliderOBJ != null)
+                        lm.DLCBlockColliderOBJ.gameObject.SetActive(false);
+                }
+                foreach (PictureFrameBehaviour pf in FindObjectsByType<PictureFrameBehaviour>(FindObjectsSortMode.None))
+                {
+                    if (pf != null && pf.DLCBlockOBJ != null)
+                        pf.DLCBlockOBJ.SetActive(false);
+                }
+                foreach (Builder_Main bm in FindObjectsByType<Builder_Main>(FindObjectsSortMode.None))
+                {
+                    if (bm != null)
+                    {
+                        var f = typeof(Builder_Main).GetField("activateDLCsignsCache", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                        if (f != null) f.SetValue(bm, true);
+                    }
+                }
+            }
+            catch (Exception) { }
         }
 
         public static void ToggleDestroyMode()

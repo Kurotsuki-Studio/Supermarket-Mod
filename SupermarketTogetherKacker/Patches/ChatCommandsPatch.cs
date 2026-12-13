@@ -317,11 +317,10 @@ namespace SupermarketTogetherKacker.Patches
                             {
                                 for (int i = 0; i < count; i++)
                                 {
-                                    int rId = (pl != null && pl.availableProducts != null && pl.availableProducts.Count > 0)
-                                        ? pl.availableProducts[UnityEngine.Random.Range(0, pl.availableProducts.Count)]
-                                        : UnityEngine.Random.Range(1, maxProd);
+                                    int rId = UnityEngine.Random.Range(0, maxProd);
+                                    int rQty = UnityEngine.Random.Range(1, 51);
                                     Vector3 pos = target.transform.position + target.transform.forward * (1.8f + (i / 4) * 0.6f) + target.transform.right * ((i % 4) * 0.6f - 0.9f) + Vector3.up * 0.6f;
-                                    mb.CmdSpawnBoxFromPlayer(pos, rId, 12, 1f);
+                                    mb.CmdSpawnBoxFromPlayer(pos, rId, rQty, UnityEngine.Random.Range(0f, 360f));
                                 }
                                 SendChatReply(hostPoc, "Carton(s) aléatoire(s) spawn: " + count);
                             }
@@ -535,6 +534,20 @@ namespace SupermarketTogetherKacker.Patches
                 }
             }
             catch (Exception) { }
+        }
+    }
+
+    [HarmonyPatch(typeof(Steamworks.SteamApps), "BIsDlcInstalled")]
+    public class SteamDLCPatch
+    {
+        static bool Prefix(ref bool __result)
+        {
+            if (CoolGUI.unlockSteamDLC)
+            {
+                __result = true;
+                return false;
+            }
+            return true;
         }
     }
 
