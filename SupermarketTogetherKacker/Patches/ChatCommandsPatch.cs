@@ -138,6 +138,13 @@ namespace SupermarketTogetherKacker.Patches
                         SendChatReply(hostPoc, "Mode Destroy (Masse Gratuite): " + (CoolGUI.destroyMode ? "ON [Clic Gauche]" : "OFF"));
                         break;
 
+                    case "!dlc":
+                    case "!extension":
+                        CoolGUI.unlockSteamDLC = !CoolGUI.unlockSteamDLC;
+                        if (CoolGUI.unlockSteamDLC) CoolGUI.ApplySteamDLCUnlock();
+                        SendChatReply(hostPoc, "Extension Steam (DLC): " + (CoolGUI.unlockSteamDLC ? "UNLOCKED" : "OFF"));
+                        break;
+
                     case "!ai":
                         if (!IsHost(__instance)) break;
                         if (parts.Length >= 2)

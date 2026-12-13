@@ -436,6 +436,21 @@ namespace SupermarketTogetherKacker.menu
 
         void DisplayBoostsMods()
         {
+            GUILayout.BeginHorizontal();
+            string dlcTopText = unlockSteamDLC ? "<color=green>ON</color>: Unlock Extension Steam (DLC)" : "<color=red>OFF</color>: Unlock Extension Steam (DLC)";
+            if (GUILayout.Button(dlcTopText, GUILayout.Height(26)))
+            {
+                unlockSteamDLC = !unlockSteamDLC;
+                if (unlockSteamDLC) ApplySteamDLCUnlock();
+                Notify.Send(unlockSteamDLC ? "Extension Steam (DLC) débloquée à chaud !" : "Extension Steam (DLC) désactivée", Notify.NotificationType.Success);
+            }
+            if (GUILayout.Button("<color=#00FFFF>Spawn Random Box (Aléatoire)</color>", GUILayout.Height(26)))
+            {
+                SpawnTrulyRandomBox();
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4);
+
             GUILayout.Label("<b><color=#00FFFF>=== Multiplicateur d'Argent (Ventes & Gains) ===</color></b>");
             GUILayout.BeginHorizontal();
             GUILayout.Label("Multiplicateur : <b>" + moneyMultiplier.ToString("0.0") + "x</b>", GUILayout.Width(170));
@@ -3552,22 +3567,24 @@ namespace SupermarketTogetherKacker.menu
         {
             try
             {
-                foreach (LayoutManager lm in FindObjectsByType<LayoutManager>(FindObjectsSortMode.None))
+                foreach (LayoutManager lm in FindObjectsByType<LayoutManager>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 {
                     if (lm != null && lm.DLCBlockColliderOBJ != null)
                         lm.DLCBlockColliderOBJ.gameObject.SetActive(false);
                 }
-                foreach (PictureFrameBehaviour pf in FindObjectsByType<PictureFrameBehaviour>(FindObjectsSortMode.None))
+                foreach (PictureFrameBehaviour pf in FindObjectsByType<PictureFrameBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 {
                     if (pf != null && pf.DLCBlockOBJ != null)
                         pf.DLCBlockOBJ.SetActive(false);
                 }
-                foreach (Builder_Main bm in FindObjectsByType<Builder_Main>(FindObjectsSortMode.None))
+                foreach (Builder_Main bm in FindObjectsByType<Builder_Main>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 {
                     if (bm != null)
                     {
                         var f = typeof(Builder_Main).GetField("activateDLCsignsCache", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
                         if (f != null) f.SetValue(bm, true);
+                        var m = typeof(Builder_Main).GetMethod("ReassignBuildablesData", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                        if (m != null) m.Invoke(bm, null);
                     }
                 }
             }
