@@ -888,24 +888,85 @@ namespace SupermarketTogetherKacker.menu
 
         void DisplayHomePage()
         {
-            string text = "<size=15><b>";
-            text += "<color=#00FFFF>Welcome to the Project Dia menu for Super Market Together.\n";
-            text += "This menu was made out of boredom, and because I mod too many unity games.\n";
-            text += "You can find the latest version of the menu and the source code on the github\n";
-            text += "<a href='https://github.com/TheDiamondOG/DiaSupermarketTogetherMenu'>https://github.com/TheDiamondOG/DiaSupermarketTogetherMenu</a>\n";
-            text += "Also to anyone that is using this on stream, hi </color><color=#ff00ffff>Twitch</color> <color=#00FFFF>or</color> <color=red>Youtube</color>.\n";
-            text += "<color=#00FFFF>Also don't worry about getting banned since this game has no anticheat or report system.\n";
-            text += "Quick shout out to <color=yellow>4bx9/bxware</color> <color=#00FFFF>for helping out with some of the methods.\n";
-            text += "Anyways this is the end of the yap session, have fun.\n";
-            text += "F1 - Show/Hide Menu\n";
-            text += "F2 - Show/Hide Mouse\n";
-            text += "Sincerely, TheDiamondOG\n\n";
-            
-            text += "P.S. If you have any suggestions join the server: <a href='https://discord.gg/n7pbPyTKDU'>https://discord.gg/n7pbPyTKDU</a>\n";
-            
-            text += "</color></size></b>";
-            
-            GUILayout.Label(text);
+            GUILayout.Label("<size=16><b><color=#00FFFF>Kurotsuki Studio — Supermarket Mod v" + PluginInfo.Version + "</color></b></size>");
+            GUILayout.Label("<color=#AAAAAA>Auto-Update actif  |  Client & Hôte compatibles (sans perms requises)</color>");
+            GUILayout.Space(6);
+
+            // Live store summary
+            GameObject gdm = GameObject.Find("GameDataManager");
+            GameData gd = gdm != null ? gdm.GetComponent<GameData>() : null;
+            if (gd != null)
+            {
+                int hh = Mathf.FloorToInt(gd.NetworktimeOfDay);
+                int mm = Mathf.FloorToInt((gd.NetworktimeOfDay - hh) * 60f);
+                GUILayout.Label(string.Format(
+                    "<b><color=#FFD700>Magasin :</color></b>  Caisse: <b><color=#90EE90>{0:0.00}$</color></b>  |  Lvl: <b>{1}</b>  |  Pts: <b>{2}</b>  |  Heure: <b>{3:00}:{4:00}</b>  |  Mult: <b>{5:0.0}x</b>",
+                    gd.gameFunds, gd.gameFranchiseLevel, gd.gameFranchisePoints, hh, mm, moneyMultiplier));
+            }
+            else
+            {
+                GUILayout.Label("<color=yellow>En attente d'une partie...</color>");
+            }
+
+            GUILayout.Label("<b><color=#00FFFF>IA Kurotsuki :</color></b> "
+                + (menu.AIManager.aiEnabled ? "<color=green>ON</color> (" + menu.AIManager.currentStatus + ")" : "<color=red>OFF</color>")
+                + "   |   <b>Auto-Caisse Instant :</b> " + (menu.AIManager.instantAllCheckouts ? "<color=green>ON</color>" : "<color=red>OFF</color>"));
+
+            GUILayout.Space(8);
+            GUILayout.Label("<b><color=#00FFFF>=== Actions Rapides ===</color></b>");
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(menu.AIManager.aiEnabled ? "<color=green>ON</color>: Bot IA [F4]" : "<color=red>OFF</color>: Bot IA [F4]", GUILayout.Height(26)))
+            {
+                menu.AIManager.ToggleAI();
+            }
+            if (GUILayout.Button(menu.AIManager.instantAllCheckouts ? "<color=green>ON</color>: Auto-Caisse Instant" : "<color=red>OFF</color>: Auto-Caisse Instant", GUILayout.Height(26)))
+            {
+                menu.AIManager.instantAllCheckouts = !menu.AIManager.instantAllCheckouts;
+                SaveSettings();
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(destroyMode ? "<color=#00FFFF>ON</color>: Mode Destroy [F5]" : "<color=red>OFF</color>: Mode Destroy [F5]", GUILayout.Height(26)))
+            {
+                ToggleDestroyMode();
+            }
+            if (GUILayout.Button(unlockSteamDLC ? "<color=green>ON</color>: Extension Steam (DLC)" : "<color=red>OFF</color>: Extension Steam (DLC)", GUILayout.Height(26)))
+            {
+                unlockSteamDLC = !unlockSteamDLC;
+                if (unlockSteamDLC) ApplySteamDLCUnlock();
+                SaveSettings();
+                Notify.Send(unlockSteamDLC ? "Extension Steam (DLC) débloquée !" : "Extension Steam (DLC) désactivée", Notify.NotificationType.Success);
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Prix Optimaux (1.85x)", GUILayout.Height(25)))
+            {
+                int n = SetOptimalPrices();
+                Notify.Send("Prix optimisés sur " + n + " produits", Notify.NotificationType.Success);
+            }
+            if (GUILayout.Button("Payer Factures", GUILayout.Height(25)))
+            {
+                PayAllBillsAndLoan();
+                Notify.Send("Factures & prêts soldés !", Notify.NotificationType.Success);
+            }
+            if (GUILayout.Button("<color=#00FFFF>Random Box</color>", GUILayout.Height(25)))
+            {
+                SpawnTrulyRandomBox();
+            }
+            if (GUILayout.Button("Reset Skills", GUILayout.Height(25)))
+            {
+                int lvl = ResetSkillTree();
+                if (lvl >= 0) Notify.Send("Skills reset (" + lvl + " pts)", Notify.NotificationType.Success);
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(8);
+            GUILayout.Label("<b><color=#00FFFF>=== Raccourcis & Tchat ===</color></b>");
+            GUILayout.Label("<b>[F1]</b> Menu  |  <b>[F2]</b> Curseur  |  <b>[F3]</b> Fly  |  <b>[F4]</b> Bot IA  |  <b>[F5]</b> Mode Destroy  |  <b>[F6]</b> Reload");
+            GUILayout.Label("<color=#90EE90>Tchat :</color> Tape <b>!help</b> pour la liste complète (<b>!ai</b>, <b>!autocaisse</b>, <b>!destroy</b>, <b>!dlc</b>, <b>!rdmbox</b>, <b>!money</b>, <b>!tp</b>...)");
         }
         
         void DisplayMarketMods()
