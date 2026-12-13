@@ -3630,13 +3630,34 @@ namespace SupermarketTogetherKacker.menu
             {
                 foreach (LayoutManager lm in FindObjectsByType<LayoutManager>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 {
-                    if (lm != null && lm.DLCBlockColliderOBJ != null)
-                        lm.DLCBlockColliderOBJ.gameObject.SetActive(false);
+                    if (lm == null) continue;
+                    if (lm.DLCBlockColliderOBJ != null) lm.DLCBlockColliderOBJ.gameObject.SetActive(false);
+                    if (lm.canvasSkins != null) lm.canvasSkins.gameObject.SetActive(true);
+                    if (lm.TVsSetContainer != null) lm.TVsSetContainer.gameObject.SetActive(true);
+                    if (lm.browserContainer != null) lm.browserContainer.gameObject.SetActive(true);
+                    if (lm.drawContainer != null) lm.drawContainer.gameObject.SetActive(true);
+                    if (lm.catPlace != null) lm.catPlace.gameObject.SetActive(true);
+                    if (lm.gachaPlaceTransform != null) lm.gachaPlaceTransform.gameObject.SetActive(true);
+                    if (lm.kofiTransform != null) lm.kofiTransform.gameObject.SetActive(true);
                 }
                 foreach (PictureFrameBehaviour pf in FindObjectsByType<PictureFrameBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 {
-                    if (pf != null && pf.DLCBlockOBJ != null)
-                        pf.DLCBlockOBJ.SetActive(false);
+                    if (pf == null) continue;
+                    if (pf.DLCBlockOBJ != null) pf.DLCBlockOBJ.SetActive(false);
+                    if (pf.activationCanvas != null) pf.activationCanvas.SetActive(true);
+                }
+                foreach (OtherPropsBehaviour op in FindObjectsByType<OtherPropsBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    if (op != null) op.allowOtherPlayersToChangeURL = true;
+                }
+                foreach (GameObject go in FindObjectsByType<GameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    if (go == null) continue;
+                    string n = go.name.ToLowerInvariant();
+                    if (n.Contains("dlcblock") || n.Contains("dlc_block") || n.Contains("dlcdisclaimer"))
+                    {
+                        go.SetActive(false);
+                    }
                 }
                 foreach (Builder_Main bm in FindObjectsByType<Builder_Main>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 {
