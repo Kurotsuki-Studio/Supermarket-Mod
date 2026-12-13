@@ -145,6 +145,12 @@ namespace SupermarketTogetherKacker.Patches
                         SendChatReply(hostPoc, "Extension Steam (DLC): " + (CoolGUI.unlockSteamDLC ? "UNLOCKED" : "OFF"));
                         break;
 
+                    case "!tokens":
+                    case "!jetons":
+                        CoolGUI.GiveAllGachaponTokens(50);
+                        SendChatReply(hostPoc, "+50 Jetons Gachapon ajoutés !");
+                        break;
+
                     case "!ai":
                         if (!IsHost(__instance)) break;
                         if (parts.Length >= 2)

@@ -956,6 +956,10 @@ namespace SupermarketTogetherKacker.menu
             {
                 SpawnTrulyRandomBox();
             }
+            if (GUILayout.Button("<color=#FFD700>+50 Jetons</color>", GUILayout.Height(25)))
+            {
+                GiveAllGachaponTokens(50);
+            }
             if (GUILayout.Button("Reset Skills", GUILayout.Height(25)))
             {
                 int lvl = ResetSkillTree();
@@ -3624,6 +3628,25 @@ namespace SupermarketTogetherKacker.menu
             catch (Exception) { }
         }
 
+        public static void GiveAllGachaponTokens(int amount = 50)
+        {
+            try
+            {
+                int count = 0;
+                foreach (AchievementsManager am in FindObjectsByType<AchievementsManager>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    if (am == null || am.evtsTkns == null) continue;
+                    for (int i = 0; i < am.evtsTkns.Length; i++)
+                    {
+                        am.AddToken(i, amount);
+                        count++;
+                    }
+                }
+                Notify.Send("+" + amount + " Jetons Gachapon ajoutés (" + count + " machines) !", Notify.NotificationType.Success);
+            }
+            catch (Exception) { }
+        }
+
         public static void ApplySteamDLCUnlock()
         {
             try
@@ -3632,7 +3655,11 @@ namespace SupermarketTogetherKacker.menu
                 {
                     if (lm == null) continue;
                     if (lm.DLCBlockColliderOBJ != null) lm.DLCBlockColliderOBJ.gameObject.SetActive(false);
-                    if (lm.canvasSkins != null) lm.canvasSkins.gameObject.SetActive(true);
+                    if (lm.canvasSkins != null)
+                    {
+                        lm.canvasSkins.gameObject.SetActive(false);
+                        lm.canvasSkins.gameObject.SetActive(true);
+                    }
                     if (lm.TVsSetContainer != null) lm.TVsSetContainer.gameObject.SetActive(true);
                     if (lm.browserContainer != null) lm.browserContainer.gameObject.SetActive(true);
                     if (lm.drawContainer != null) lm.drawContainer.gameObject.SetActive(true);
@@ -3676,6 +3703,13 @@ namespace SupermarketTogetherKacker.menu
                         for (int i = 0; i < am.unlockedArray.Length; i++) am.unlockedArray[i] = true;
                         var mInit = typeof(AchievementsManager).GetMethod("InitUIUnlockablesCreation", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
                         if (mInit != null) mInit.Invoke(am, null);
+                    }
+                    if (am != null && am.evtsTkns != null)
+                    {
+                        for (int i = 0; i < am.evtsTkns.Length; i++)
+                        {
+                            if (am.evtsTkns[i] < 10) am.AddToken(i, 50);
+                        }
                     }
                 }
             }
