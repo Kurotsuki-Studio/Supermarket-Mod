@@ -7,6 +7,6 @@
     {
         public const string GUID = "com.thediamondog.supermarkettogether.diamarketmods";
         public const string Name = "DiaMarketMods";
-        public const string Version = "3.3.18";
+        public const string Version = "3.3.19";
     }
 }

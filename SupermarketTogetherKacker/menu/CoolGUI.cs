@@ -1123,6 +1123,46 @@ namespace SupermarketTogetherKacker.menu
                         pnCos.CmdPlayAnimation(d);
                 }
                 GUILayout.EndHorizontal();
+
+                GUILayout.Space(4);
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button("<color=#90EE90>Débloquer Toutes Perms (Roue/Outils)</color>", GUILayout.Height(24)))
+                {
+                    PlayerPermissions pp = lpCos.GetComponent<PlayerPermissions>();
+                    if (pp != null)
+                    {
+                        var bf = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                        foreach (string fn in new string[] { "hasGP", "hasMP", "hasCP", "hasRP", "hasSP", "hasTP" })
+                        {
+                            var f = typeof(PlayerPermissions).GetField(fn, bf);
+                            if (f != null) f.SetValue(pp, true);
+                        }
+                        Notify.Send("Toutes tes permissions locales débloquées !", Notify.NotificationType.Success);
+                    }
+                }
+                GUILayout.EndHorizontal();
+
+                if (pnCos.equippedPrefabs != null && pnCos.equippedPrefabs.Length > 0)
+                {
+                    GUILayout.Label("<b><color=#00FFFF>Équiper Outil (Rouleau Peinture, Construction, Masse...):</color></b>");
+                    GUILayout.BeginHorizontal();
+                    for (int t = 0; t < pnCos.equippedPrefabs.Length; t++)
+                    {
+                        if (t > 0 && t % 4 == 0)
+                        {
+                            GUILayout.EndHorizontal();
+                            GUILayout.BeginHorizontal();
+                        }
+                        string tName = pnCos.equippedPrefabs[t] != null ? pnCos.equippedPrefabs[t].name : ("Outil " + t);
+                        if (tName.Length > 14) tName = tName.Substring(0, 14);
+                        string lbl = (pnCos.equippedItem == t) ? "<color=#00FFFF>[" + tName + "]</color>" : tName;
+                        if (GUILayout.Button(lbl, GUILayout.Height(22)))
+                        {
+                            pnCos.CmdChangeEquippedItem(t);
+                        }
+                    }
+                    GUILayout.EndHorizontal();
+                }
             }
             else
             {
