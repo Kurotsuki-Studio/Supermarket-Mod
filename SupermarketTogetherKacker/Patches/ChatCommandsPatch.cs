@@ -39,6 +39,10 @@ namespace SupermarketTogetherKacker.Patches
 
         private static void SendChatReply(PlayerObjectController poc, string msg)
         {
+            if (poc == null && NetworkClient.localPlayer != null)
+            {
+                poc = NetworkClient.localPlayer.GetComponent<PlayerObjectController>();
+            }
             if (poc == null)
             {
                 GameObject lp = GameObject.Find("LocalGamePlayer");
@@ -49,20 +53,31 @@ namespace SupermarketTogetherKacker.Patches
                 rpcChatMethod.Invoke(poc, new object[] { "[MOD]", msg });
                 return;
             }
-            if (poc != null && localChatMethod != null)
+            bool displayed = false;
+            try
+            {
+                ChatController cc = UnityEngine.Object.FindFirstObjectByType<ChatController>(FindObjectsInactive.Include);
+                if (cc != null && cc.ChatDisplayOutput != null)
+                {
+                    cc.ChatDisplayOutput.text += "\n<color=#00FFFF>[MOD]:</color> " + msg;
+                    displayed = true;
+                }
+            }
+            catch (Exception) { }
+            if (!displayed && poc != null && localChatMethod != null)
             {
                 try
                 {
                     localChatMethod.Invoke(poc, new object[] { "[MOD]", msg });
-                    return;
+                    displayed = true;
                 }
                 catch (Exception) { }
             }
-            if (poc != null)
+            if (!displayed && poc != null)
             {
-                try { poc.SendChatMsg("[MOD] " + msg); return; } catch (Exception) { }
+                try { poc.SendChatMsg("[MOD] " + msg); displayed = true; } catch (Exception) { }
             }
-            Notify.Send(msg, Notify.NotificationType.Info);
+            if (!displayed) Notify.Send(msg, Notify.NotificationType.Info);
         }
 
         private static bool IsHost(PlayerObjectController poc)
@@ -565,12 +580,37 @@ namespace SupermarketTogetherKacker.Patches
             {
                 if (!NetworkServer.active && !string.IsNullOrEmpty(__0))
                 {
-                    string trimmed = __0.Trim();
-                    if (trimmed.StartsWith("!"))
+                    // Strip TMP rich-text tags like <color=#...>Name:</color> !help
+                    string plain = System.Text.RegularExpressions.Regex.Replace(__0, "<.*?>", string.Empty).Trim();
+                    PlayerObjectController localPoc = NetworkClient.localPlayer != null
+                        ? NetworkClient.localPlayer.GetComponent<PlayerObjectController>()
+                        : null;
+                    if (localPoc == null)
                     {
                         GameObject lp = GameObject.Find("LocalGamePlayer");
-                        PlayerObjectController localPoc = lp != null ? lp.GetComponent<PlayerObjectController>() : null;
-                        if (localPoc != null) ChatCommandsPatch.HandleCommand(localPoc, trimmed);
+                        if (lp != null) localPoc = lp.GetComponent<PlayerObjectController>();
+                    }
+                    if (localPoc != null)
+                    {
+                        string cmdText = null;
+                        if (plain.StartsWith("!"))
+                        {
+                            cmdText = plain;
+                        }
+                        else if (!string.IsNullOrEmpty(localPoc.PlayerName))
+                        {
+                            string prefix = localPoc.PlayerName + ":";
+                            int idx = plain.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+                            if (idx >= 0)
+                            {
+                                string after = plain.Substring(idx + prefix.Length).Trim();
+                                if (after.StartsWith("!")) cmdText = after;
+                            }
+                        }
+                        if (!string.IsNullOrEmpty(cmdText))
+                        {
+                            ChatCommandsPatch.HandleCommand(localPoc, cmdText);
+                        }
                     }
                 }
                 if (__instance == null || __instance.ChatDisplayOutput == null) return;
