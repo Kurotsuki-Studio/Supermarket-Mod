@@ -1092,6 +1092,44 @@ namespace SupermarketTogetherKacker.menu
 
         void DisplayPlayerMods()
         {
+            GUILayout.Label("<b><color=#00FFFF>=== Cosmétiques DLC (Visible par tous) ===</color></b>");
+            GameObject lpCos = GameObject.Find("LocalGamePlayer");
+            PlayerNetwork pnCos = lpCos != null ? lpCos.GetComponent<PlayerNetwork>() : null;
+            if (pnCos != null)
+            {
+                int maxChars = pnCos.playerCharacter != null && pnCos.playerCharacter.Length > 0 ? pnCos.playerCharacter.Length : 12;
+                int maxHats = pnCos.hatsArray != null && pnCos.hatsArray.Length > 0 ? pnCos.hatsArray.Length : 20;
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("Skin #" + pnCos.characterID, GUILayout.Width(85));
+                if (GUILayout.Button("<", GUILayout.Width(32), GUILayout.Height(22)))
+                    pnCos.CmdChangeCharacter((pnCos.characterID - 1 + maxChars) % maxChars);
+                if (GUILayout.Button(">", GUILayout.Width(32), GUILayout.Height(22)))
+                    pnCos.CmdChangeCharacter((pnCos.characterID + 1) % maxChars);
+
+                GUILayout.Space(12);
+                GUILayout.Label("Chapeau #" + pnCos.hatID, GUILayout.Width(95));
+                if (GUILayout.Button("<", GUILayout.Width(32), GUILayout.Height(22)))
+                    pnCos.CmdChangeHat((pnCos.hatID - 1 + maxHats) % maxHats);
+                if (GUILayout.Button(">", GUILayout.Width(32), GUILayout.Height(22)))
+                    pnCos.CmdChangeHat((pnCos.hatID + 1) % maxHats);
+                GUILayout.EndHorizontal();
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("Danses :", GUILayout.Width(65));
+                for (int d = 0; d < 6; d++)
+                {
+                    if (GUILayout.Button("D" + (d + 1), GUILayout.Height(22)))
+                        pnCos.CmdPlayAnimation(d);
+                }
+                GUILayout.EndHorizontal();
+            }
+            else
+            {
+                GUILayout.Label("<color=yellow>Rejoins une partie pour changer skin/chapeau/danse.</color>");
+            }
+            GUILayout.Space(6);
+
             string speedBoostText;
 
             if (speedBoost)
@@ -3659,6 +3697,11 @@ namespace SupermarketTogetherKacker.menu
                     {
                         lm.canvasSkins.gameObject.SetActive(false);
                         lm.canvasSkins.gameObject.SetActive(true);
+                        foreach (CanvasGroup cg in lm.canvasSkins.GetComponentsInChildren<CanvasGroup>(true))
+                        {
+                            cg.interactable = true;
+                            cg.blocksRaycasts = true;
+                        }
                     }
                     if (lm.TVsSetContainer != null) lm.TVsSetContainer.gameObject.SetActive(true);
                     if (lm.browserContainer != null) lm.browserContainer.gameObject.SetActive(true);
