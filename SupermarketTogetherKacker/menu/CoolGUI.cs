@@ -183,9 +183,12 @@ namespace SupermarketTogetherKacker.menu
 
             if (showGUI)
             {
-                GUI.BringWindowToFront(94821);
-                GUI.FocusWindow(94821);
-                windowRect = GUI.Window(94821, windowRect, WindowFunction, menuTitle);
+                try
+                {
+                    GUI.BringWindowToFront(94821);
+                    windowRect = GUI.Window(94821, windowRect, WindowFunction, menuTitle);
+                }
+                catch (Exception) { }
             }
         }
 

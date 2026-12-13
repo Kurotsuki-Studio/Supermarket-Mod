@@ -292,13 +292,13 @@ namespace SupermarketTogetherKacker.menu
             {
                 DespawnAvatar();
             }
-            if (!NetworkServer.active) return;
+            if (GameObject.Find("GameDataManager") == null) return;
 
             float now = Time.unscaledTime;
 
             try
             {
-                if (aiAvatarEnabled && avatarNpc == null && now - ensureAvatarTimer >= 1.5f)
+                if (aiAvatarEnabled && avatarNpc == null && fallbackAvatar == null && now - ensureAvatarTimer >= 1.5f)
                 {
                     ensureAvatarTimer = now;
                     EnsureAvatar();
@@ -374,7 +374,7 @@ namespace SupermarketTogetherKacker.menu
 
                 GameObject gdm = GameObject.Find("GameDataManager");
                 NPC_Manager nm = gdm != null ? gdm.GetComponent<NPC_Manager>() : null;
-                if (nm != null && nm.npcAgentPrefab != null)
+                if (NetworkServer.active && nm != null && nm.npcAgentPrefab != null)
                 {
                     Vector3 spawnPos = nm.employeeSpawnpoint != null
                         ? nm.employeeSpawnpoint.transform.position
@@ -1199,7 +1199,10 @@ namespace SupermarketTogetherKacker.menu
                 popPos.y = hit.point.y + 0.3f + stack * 0.52f;
             }
 
-            mb.SpawnBoxFromEmployee(popPos, prodId, maxItems);
+            if (NetworkServer.active)
+                mb.SpawnBoxFromEmployee(popPos, prodId, maxItems);
+            else
+                mb.CmdSpawnBoxFromPlayer(popPos, prodId, maxItems, 0f);
             LogDecision("Carton commande ID " + prodId + " (" + maxItems + " u., -" + boxCost.ToString("0.00") + "$)");
         }
 

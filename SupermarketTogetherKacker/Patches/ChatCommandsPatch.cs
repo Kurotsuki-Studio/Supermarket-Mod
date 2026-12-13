@@ -7,30 +7,58 @@ using UnityEngine;
 
 namespace SupermarketTogetherKacker.Patches
 {
+    [HarmonyPatch(typeof(PlayerObjectController), "SendChatMsg")]
+    public class ClientChatCommandsPatch
+    {
+        static void Postfix(PlayerObjectController __instance, string __0)
+        {
+            if (NetworkServer.active || __instance == null || !__instance.isLocalPlayer) return;
+            ChatCommandsPatch.HandleCommand(__instance, __0);
+        }
+    }
+
     [HarmonyPatch(typeof(PlayerObjectController), "UserCode_CmdSendMessage__String__NetworkConnectionToClient")]
     public class ChatCommandsPatch
     {
         private static readonly MethodInfo rpcChatMethod = typeof(PlayerObjectController).GetMethod(
             "RpcReceiveChatMsg", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly MethodInfo localChatMethod = typeof(PlayerObjectController).GetMethod(
+            "UserCode_RpcReceiveChatMsg__String__String", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
         private static string lastHandledMsg = "";
         private static float lastHandledTime = -1f;
 
         private static void SendChatReply(PlayerObjectController poc, string msg)
         {
-            if (poc != null && rpcChatMethod != null)
+            if (poc == null) return;
+            if (NetworkServer.active && rpcChatMethod != null)
             {
                 rpcChatMethod.Invoke(poc, new object[] { "[MOD]", msg });
+            }
+            else if (localChatMethod != null)
+            {
+                localChatMethod.Invoke(poc, new object[] { "[MOD]", msg });
+            }
+            else
+            {
+                Notify.Send(msg, Notify.NotificationType.Info);
             }
         }
 
         private static bool IsHost(PlayerObjectController poc)
         {
+            if (!NetworkServer.active) return poc != null && poc.isLocalPlayer;
             return poc == null || poc.isLocalPlayer;
         }
 
         static void Postfix(PlayerObjectController __instance, string message)
         {
-            if (!NetworkServer.active || !CoolGUI.chatCommandsEnabled || string.IsNullOrEmpty(message) || !message.StartsWith("!"))
+            if (!NetworkServer.active) return;
+            HandleCommand(__instance, message);
+        }
+
+        public static void HandleCommand(PlayerObjectController __instance, string message)
+        {
+            if (!CoolGUI.chatCommandsEnabled || string.IsNullOrEmpty(message) || !message.StartsWith("!"))
                 return;
 
             if (message == lastHandledMsg && Time.unscaledTime - lastHandledTime < 0.25f)
